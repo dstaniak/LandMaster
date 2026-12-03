@@ -15,7 +15,7 @@ internal static class CameraControlTests
     {
         ("Panning follows screen pixels after rotation and zoom", ScreenSpacePan),
         ("Rotation and bounded zoom preserve the orbit target", OrbitAndZoom),
-        ("Panning stays inside the map without depth clipping", MapBoundsAndDepth),
+        ("Panning travels beyond every edge of the initial terrain", UnlimitedPan),
         ("Keyboard movement follows the view at a consistent speed", KeyboardMovement),
         ("Keyboard rotation and zoom have opposing controls", KeyboardRotationAndZoom),
         ("Mouse drags pan and rotate without using the left button", MouseDrags),
@@ -78,32 +78,32 @@ internal static class CameraControlTests
         Near(2.5f, offset.X - screen.X, "Resized scale at minimum zoom");
     }
 
-    private static void MapBoundsAndDepth()
+    private static void UnlimitedPan()
     {
-        var size = new Vector3(192, TerrainMesh.HeightScale, 192);
         var displacements = new[]
         {
-            new Vector2(100000, 100000), new Vector2(-100000, 100000),
-            new Vector2(-100000, -100000), new Vector2(100000, -100000)
+            new Vector2(10000, 10000), new Vector2(-10000, 10000),
+            new Vector2(-10000, -10000), new Vector2(10000, -10000)
         };
 
         foreach (float rotation in new[] { 0f, 0.7f, 2.4f, -1.6f })
         {
-            TerrainCamera camera = CreateCamera();
-            camera.Rotate(rotation);
             foreach (Vector2 displacement in displacements)
             {
+                TerrainCamera camera = CreateCamera();
+                camera.Rotate(rotation);
+                Vector3 originalTarget = camera.Target;
                 camera.Pan(displacement);
                 Vector3 target = camera.Target;
-                Check(target.X >= 0 && target.X <= size.X && target.Z >= 0 && target.Z <= size.Z,
-                    $"Camera target escaped the finite map: {target}.");
+                Check(target.X < 0 || target.X > 192 || target.Z < 0 || target.Z > 192,
+                    $"Camera target remained inside the initial terrain: {target}.");
+                Near(originalTarget.Y, target.Y, "Long-distance panning preserves the focus plane");
+
+                // Returning by the opposite displacement must not lose travel
+                // to a clamp at any of the former map edges.
+                camera.Pan(-displacement);
+                Equal(originalTarget, camera.Target, "Opposite pans restore the target");
                 AssertTargetCentered(camera);
-                foreach (Vector3 corner in new BoundingBox(Vector3.Zero, size).GetCorners())
-                {
-                    float depth = Project(camera, corner).Z;
-                    Check(float.IsFinite(depth) && depth >= 0 && depth <= 1,
-                        $"Terrain corner {corner} is depth-clipped from target {target}.");
-                }
             }
         }
     }
@@ -147,13 +147,13 @@ internal static class CameraControlTests
         TerrainCamera positive = CreateCamera();
         TerrainCamera negative = CreateCamera();
         float initialAngle = positive.Azimuth;
-        new CameraController(positive).Update(Input(keys: new KeyboardState(Keys.Q, Keys.X)), 1f / 30f);
-        new CameraController(negative).Update(Input(keys: new KeyboardState(Keys.E, Keys.Z)), 1f / 30f);
+        new CameraController(positive).Update(Input(keys: new KeyboardState(Keys.E, Keys.Z)), 1f / 30f);
+        new CameraController(negative).Update(Input(keys: new KeyboardState(Keys.Q, Keys.X)), 1f / 30f);
         float positiveTurn = MathHelper.WrapAngle(positive.Azimuth - initialAngle);
         float negativeTurn = MathHelper.WrapAngle(negative.Azimuth - initialAngle);
         Check(positiveTurn > 0 && negativeTurn < 0, "Q/E must rotate in opposite directions.");
         Near(-negativeTurn, positiveTurn, "Opposing rotation speed");
-        Check(positive.Zoom > 1 && negative.Zoom < 1, "X must zoom in and Z must zoom out.");
+        Check(positive.Zoom > 1 && negative.Zoom < 1, "Z must zoom in and X must zoom out.");
         Near(1, positive.Zoom * negative.Zoom, "Opposing zoom must have reciprocal scale");
 
         TerrainCamera cancelled = CreateCamera();

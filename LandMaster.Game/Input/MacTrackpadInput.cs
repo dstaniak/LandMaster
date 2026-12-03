@@ -127,6 +127,6 @@ internal sealed class MacTrackpadInput : IDisposable
 
 /// <summary>
 /// Content displacement in screen pixels (+right, +down), rotation in radians
-/// (+Q), and logarithmic zoom (+in). AppKit already applies natural scrolling.
+/// (+E), and logarithmic zoom (+in). AppKit already applies natural scrolling.
 /// </summary>
 internal readonly record struct MacTrackpadFrame(float PanX, float PanY, float Rotation, float ZoomLog);

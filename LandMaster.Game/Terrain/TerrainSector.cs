@@ -2,12 +2,14 @@ using System;
 
 namespace LandMaster.Terrain;
 
-/// <summary>Owns one 64 by 64 sector's normalized voxel heights in row order.</summary>
+/// <summary>Owns a 64 by 64 sector plus shared right/bottom vertex samples.</summary>
 internal sealed class TerrainSector
 {
     public const int Size = 64;
 
-    private readonly float[] _heights = new float[Size * Size];
+    private const int SampleRowSize = Size + 1;
+
+    private readonly float[] _heights = new float[SampleRowSize * SampleRowSize];
 
     public TerrainSector(int sectorX, int sectorY, TerrainGenerator generator)
     {
@@ -16,11 +18,13 @@ internal sealed class TerrainSector
         int originX = checked(sectorX * Size);
         int originY = checked(sectorY * Size);
 
-        for (int y = 0; y < Size; y++)
+        // Sampling the same global coordinates on both sides of a boundary
+        // makes neighboring meshes meet even when loaded at different times.
+        for (int y = 0; y < SampleRowSize; y++)
         {
-            for (int x = 0; x < Size; x++)
+            for (int x = 0; x < SampleRowSize; x++)
             {
-                _heights[y * Size + x] = generator.GetHeight(
+                _heights[y * SampleRowSize + x] = generator.GetHeight(
                     checked(originX + x), checked(originY + y));
             }
         }
@@ -29,10 +33,10 @@ internal sealed class TerrainSector
     public float GetHeight(int localX, int localY)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(localX);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(localX, Size);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(localX, Size);
         ArgumentOutOfRangeException.ThrowIfNegative(localY);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(localY, Size);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(localY, Size);
 
-        return _heights[localY * Size + localX];
+        return _heights[localY * SampleRowSize + localX];
     }
 }

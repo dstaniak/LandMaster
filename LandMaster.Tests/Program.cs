@@ -10,8 +10,8 @@ var tests = new (string Name, Action Run)[]
     ("Different seeds change the terrain", DifferentSeeds),
     ("Heights stay normalized and vary along both axes", HeightRangeAndVariation),
     ("Sectors preserve global coordinates at every edge", SectorCoordinates),
-    ("Partial edge sectors preserve the requested map", PartialMap),
-    ("Dimensions and local indices reject invalid values", InvalidCoordinates)
+    ("World samples resolve across positive and negative sector edges", WorldCoordinates),
+    ("Sector indices outside the shared border are rejected", InvalidCoordinates)
 }.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases).ToArray();
 
 int failures = 0;
@@ -98,13 +98,13 @@ static void HeightRangeAndVariation()
 static void SectorCoordinates()
 {
     var generator = new TerrainGenerator(1234);
-    var positions = new (int X, int Y)[] { (0, 0), (1, 0), (0, 1), (3, 2) };
+    var positions = new (int X, int Y)[] { (0, 0), (1, 0), (0, 1), (3, 2), (-1, -1), (-3, 2) };
     foreach (var position in positions)
     {
         var sector = new TerrainSector(position.X, position.Y, generator);
-        for (int y = 0; y < TerrainSector.Size; y++)
+        for (int y = 0; y <= TerrainSector.Size; y++)
         {
-            for (int x = 0; x < TerrainSector.Size; x++)
+            for (int x = 0; x <= TerrainSector.Size; x++)
             {
                 int worldX = position.X * TerrainSector.Size + x;
                 int worldY = position.Y * TerrainSector.Size + y;
@@ -114,46 +114,28 @@ static void SectorCoordinates()
     }
 }
 
-static void PartialMap()
+static void WorldCoordinates()
 {
     const int seed = 2468;
-    int width = TerrainSector.Size + 3;
-    int height = TerrainSector.Size * 2 + 5;
     var generator = new TerrainGenerator(seed);
-    var map = new TerrainMap(width, height, seed);
-    Check(map.Width == width && map.Height == height, "Map dimensions changed.");
-
-    // Compare every cell across both sector axes and the partially used edges.
-    for (int y = 0; y < height; y++)
+    var map = new TerrainMap(seed);
+    int[] coordinates = { -193, -129, -128, -65, -64, -63, -1, 0, 1, 63, 64, 65, 191, 192, 257 };
+    foreach (int y in coordinates)
     {
-        for (int x = 0; x < width; x++)
+        foreach (int x in coordinates)
         {
             Equal(generator.GetHeight(x, y), map.GetHeight(x, y), x, y);
         }
     }
-
-    var singleVoxel = new TerrainMap(1, 1, seed);
-    Equal(generator.GetHeight(0, 0), singleVoxel.GetHeight(0, 0), 0, 0);
 }
 
 static void InvalidCoordinates()
 {
-    Reject(() => new TerrainMap(0, 64, 0));
-    Reject(() => new TerrainMap(-1, 64, 0));
-    Reject(() => new TerrainMap(64, 0, 0));
-    Reject(() => new TerrainMap(64, -1, 0));
-
-    var map = new TerrainMap(65, 67, 0);
-    Reject(() => map.GetHeight(-1, 0));
-    Reject(() => map.GetHeight(0, -1));
-    Reject(() => map.GetHeight(map.Width, 0));
-    Reject(() => map.GetHeight(0, map.Height));
-
     var sector = new TerrainSector(0, 0, new TerrainGenerator(0));
     Reject(() => sector.GetHeight(-1, 0));
     Reject(() => sector.GetHeight(0, -1));
-    Reject(() => sector.GetHeight(TerrainSector.Size, 0));
-    Reject(() => sector.GetHeight(0, TerrainSector.Size));
+    Reject(() => sector.GetHeight(TerrainSector.Size + 1, 0));
+    Reject(() => sector.GetHeight(0, TerrainSector.Size + 1));
 }
 
 static void Equal(float expected, float actual, int x, int y)
