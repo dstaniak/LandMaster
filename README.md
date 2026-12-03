@@ -65,7 +65,9 @@ dotnet run --project LandMaster.Tests
 ```
 
 The regression suite checks seed reproducibility, height range and variation,
-global sector coordinates, partial edge sectors and invalid coordinates.
+global sector coordinates, partial edge sectors and invalid coordinates. View
+tests cover the 45-degree camera, proportional framing, matching sector edges,
+finite mesh boundaries and valid triangle indices.
 
 For a visual smoke check, confirm the oblique terrain surface, lighter hills,
 sharp colors, gray margins and continuous sector boundaries. Resize the window

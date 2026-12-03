@@ -1,5 +1,7 @@
 using System;
+using System.Linq;
 using LandMaster.Terrain;
+using LandMaster.Tests;
 
 // GPU-free regression checks; a failed check returns a nonzero exit code.
 var tests = new (string Name, Action Run)[]
@@ -10,7 +12,7 @@ var tests = new (string Name, Action Run)[]
     ("Sectors preserve global coordinates at every edge", SectorCoordinates),
     ("Partial edge sectors preserve the requested map", PartialMap),
     ("Dimensions and local indices reject invalid values", InvalidCoordinates)
-};
+}.Concat(TerrainViewTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var test in tests)
