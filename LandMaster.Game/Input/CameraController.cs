@@ -56,8 +56,8 @@ internal sealed class CameraController(TerrainCamera camera)
 
     private void ApplyKeyboard(KeyboardState keyboard, float seconds)
     {
-        camera.Rotate((Key(keyboard, Keys.Q) - Key(keyboard, Keys.E)) * RotationSpeed * seconds);
-        camera.ZoomBy((Key(keyboard, Keys.X) - Key(keyboard, Keys.Z)) * ZoomSpeed * seconds);
+        camera.Rotate((Key(keyboard, Keys.E) - Key(keyboard, Keys.Q)) * RotationSpeed * seconds);
+        camera.ZoomBy((Key(keyboard, Keys.Z) - Key(keyboard, Keys.X)) * ZoomSpeed * seconds);
 
         var pan = new Vector2(
             Key(keyboard, Keys.A) - Key(keyboard, Keys.D),
