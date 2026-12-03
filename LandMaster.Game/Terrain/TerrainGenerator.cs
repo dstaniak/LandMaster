@@ -6,7 +6,7 @@ namespace LandMaster.Terrain;
 internal sealed class TerrainGenerator
 {
     private const int OctaveCount = 6;
-    private const double InitialWavelength = 720.0;
+    private const double InitialWavelength = TerrainSector.Size * 2.0;
 
     private readonly Octave[] _octaves = new Octave[OctaveCount];
     private readonly double _amplitudeSum;

@@ -13,7 +13,7 @@ internal static class TerrainViewTests
     public static (string Name, Action Run)[] Cases { get; } = new (string Name, Action Run)[]
     {
         ("Camera views the map at 45-degree elevation and azimuth", CameraAngles),
-        ("Camera fits all corners without stretching after resize", CameraFraming),
+        ("Camera preserves voxel pixel scale across map sizes and viewports", CameraScale),
         ("Adjacent sector meshes share positions and texture coordinates", SharedEdges),
         ("Partial sector geometry stays within the finite map", PartialSector),
         ("Sector triangles stay in bounds with consistent winding", TriangleIndices)
@@ -21,9 +21,10 @@ internal static class TerrainViewTests
 
     private static void CameraAngles()
     {
-        var camera = new TerrainCamera(1280, 720, TerrainMesh.HeightScale);
+        float focusHeight = TerrainMesh.HeightScale * 0.3f;
+        var camera = new TerrainCamera(192, 192, TerrainMesh.HeightScale, focusHeight);
         Matrix inverseView = Matrix.Invert(camera.View);
-        Vector3 center = new(640, TerrainMesh.HeightScale * 0.5f, 360);
+        Vector3 center = new(96, focusHeight, 96);
         Vector3 direction = Vector3.Normalize(inverseView.Translation - center);
         float elevation = MathF.Atan2(direction.Y,
             new Vector2(direction.X, direction.Z).Length());
@@ -37,38 +38,68 @@ internal static class TerrainViewTests
         Check(viewedCenter.Z < 0, "The map must be in front of the camera.");
     }
 
-    private static void CameraFraming()
+    private static void CameraScale()
     {
-        var size = new Vector3(1280, TerrainMesh.HeightScale, 720);
-        var camera = new TerrainCamera((int)size.X, (int)size.Z, size.Y);
-        Matrix inverseView = Matrix.Invert(camera.View);
-        Vector3 center = size * 0.5f;
-        Vector3 right = Vector3.Normalize(inverseView.Right) * 10f;
-        Vector3 up = Vector3.Normalize(inverseView.Up) * 10f;
+        var maps = new[] { new Point(192, 192), new Point(67, 69), new Point(1280, 720) };
         var viewports = new[] { new Point(1280, 720), new Point(720, 1280), new Point(1920, 360) };
-
-        foreach (Point dimensions in viewports)
+        foreach (Point map in maps)
         {
-            var viewport = new Viewport(0, 0, dimensions.X, dimensions.Y);
-            Matrix viewProjection = camera.GetViewProjection(dimensions.X, dimensions.Y);
-            foreach (Vector3 corner in new BoundingBox(Vector3.Zero, size).GetCorners())
+            var size = new Vector3(map.X, TerrainMesh.HeightScale, map.Y);
+            float focusHeight = size.Y * 0.3f;
+            var camera = new TerrainCamera(map.X, map.Y, size.Y, focusHeight);
+            Matrix inverseView = Matrix.Invert(camera.View);
+            Vector3 center = new(size.X * 0.5f, focusHeight, size.Z * 0.5f);
+            Vector3 right = Vector3.Normalize(inverseView.Right);
+            Vector3 up = Vector3.Normalize(inverseView.Up);
+
+            foreach (Point dimensions in viewports)
             {
-                Vector3 screen = Project(corner, viewport, viewProjection);
-                Check(screen.X > 0 && screen.X < viewport.Width &&
-                      screen.Y > 0 && screen.Y < viewport.Height &&
-                      screen.Z > 0 && screen.Z < 1,
-                    $"Map corner {corner} is clipped in {dimensions}.");
+                var viewport = new Viewport(0, 0, dimensions.X, dimensions.Y);
+                Matrix viewProjection = camera.GetViewProjection(dimensions.X, dimensions.Y);
+                foreach (Vector3 corner in new BoundingBox(Vector3.Zero, size).GetCorners())
+                {
+                    Vector3 screen = Project(corner, viewport, viewProjection);
+                    // Fixed scale may crop X/Y; the depth range must still contain the terrain.
+                    Check(screen.Z >= 0 && screen.Z <= 1,
+                        $"Map corner {corner} is depth-clipped for map {map} in {dimensions}.");
+                }
+
+                Vector3 screenCenter = Project(center, viewport, viewProjection);
+                Near(dimensions.X * 0.5f, screenCenter.X, "Horizontal screen center");
+                Near(dimensions.Y * 0.5f, screenCenter.Y, "Vertical screen center");
+                Vector3 screenRight = Project(center + right, viewport, viewProjection);
+                Vector3 screenUp = Project(center + up, viewport, viewProjection);
+                Near(10f, screenRight.X - screenCenter.X, $"Horizontal pixel scale for {map} in {dimensions}");
+                Near(10f, screenCenter.Y - screenUp.Y, $"Vertical pixel scale for {map} in {dimensions}");
+                Near(screenCenter.Y, screenRight.Y, "Camera-right motion must stay horizontal");
+                Near(screenCenter.X, screenUp.X, "Camera-up motion must stay vertical");
+                CheckVoxelFootprint(center, viewport, viewProjection);
+
+                Vector3 raised = Project(center + Vector3.Up, viewport, viewProjection);
+                Check(raised.Y < screenCenter.Y, "Greater terrain height must move upward on screen.");
+                Near(screenCenter.X, raised.X, "Raising terrain must not shift it sideways");
             }
-
-            Vector3 screenCenter = Project(center, viewport, viewProjection);
-            float horizontal = Vector3.Distance(screenCenter, Project(center + right, viewport, viewProjection));
-            float vertical = Vector3.Distance(screenCenter, Project(center + up, viewport, viewProjection));
-            Near(horizontal, vertical, $"Unequal world-unit scaling in {dimensions}");
-
-            Vector3 raised = Project(center + Vector3.Up * 20f, viewport, viewProjection);
-            Check(raised.Y < screenCenter.Y, "Greater terrain height must move upward on screen.");
-            Near(screenCenter.X, raised.X, "Raising terrain must not shift it sideways");
         }
+    }
+
+    private static void CheckVoxelFootprint(Vector3 origin, Viewport viewport, Matrix viewProjection)
+    {
+        Vector3[] corners =
+        {
+            origin, origin + Vector3.UnitX, origin + Vector3.UnitZ,
+            origin + Vector3.UnitX + Vector3.UnitZ
+        };
+        Vector3 minimum = new(float.MaxValue);
+        Vector3 maximum = new(float.MinValue);
+        foreach (Vector3 corner in corners)
+        {
+            Vector3 screen = Project(corner, viewport, viewProjection);
+            minimum = Vector3.Min(minimum, screen);
+            maximum = Vector3.Max(maximum, screen);
+        }
+
+        Near(MathF.Sqrt(2f) * 10f, maximum.X - minimum.X, "Flat voxel width in pixels");
+        Near(10f, maximum.Y - minimum.Y, "Flat voxel height in pixels");
     }
 
     private static void SharedEdges()

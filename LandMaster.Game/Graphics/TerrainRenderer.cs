@@ -23,7 +23,9 @@ internal sealed class TerrainRenderer : IDisposable
         Terrain = terrain;
         _graphicsDevice = graphicsDevice;
         _effect = effect;
-        _camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale);
+        // Aim at the surface so the fixed-scale view starts on terrain for every seed.
+        float focusHeight = terrain.GetHeight(terrain.Width / 2, terrain.Height / 2) * TerrainMesh.HeightScale;
+        _camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale, focusHeight);
         Color[] pixels = CreateHeightPixels(terrain);
         _heightTexture = new Texture2D(graphicsDevice, terrain.Width, terrain.Height);
         try

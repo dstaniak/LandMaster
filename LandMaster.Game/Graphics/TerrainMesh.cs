@@ -11,7 +11,7 @@ namespace LandMaster.Graphics;
 /// </summary>
 internal sealed class TerrainMesh : IDisposable
 {
-    public const float HeightScale = 160f;
+    public const float HeightScale = 32f;
 
     private const int VertexRowSize = TerrainSector.Size + 1;
     private const int VertexCount = VertexRowSize * VertexRowSize;

@@ -10,8 +10,8 @@ namespace LandMaster.Scenes;
 
 internal sealed class GameScene : Scene
 {
-    public const int TerrainWidth = 1280;
-    public const int TerrainHeight = 720;
+    public const int TerrainWidth = 3 * TerrainSector.Size;
+    public const int TerrainHeight = 3 * TerrainSector.Size;
 
     private TerrainRenderer? _terrainRenderer;
 
