@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LandMaster — class map</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; }
+    body { max-width: 960px; margin: 3rem auto; padding: 0 1.5rem; background: #202020; color: #eee; line-height: 1.6; }
+    a { color: #9dcaff; }
+    article { background: #303030; padding: 1rem 1.5rem; margin: 1rem 0; border-radius: 0.5rem; }
+    h1, h2, h3 { line-height: 1.25; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 0.6rem; text-align: left; border-bottom: 1px solid #555; }
+    code { overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>LandMaster class map</h1>
+  <p>The initial desktop application opens a resizable 1280 × 720 window and
+    displays an empty <code>#303030</code> game area. The structure follows
+    DUI's desktop entry point, game host and scene, using MonoGameLibrary.</p>
+
+  <h2>Application components</h2>
+  <article id="program">
+    <h3>Desktop entry point</h3>
+    <p><a href="../LandMaster.Desktop/Program.cs">Program.cs</a> creates and
+      disposes the game, enables window resizing and starts the game loop.</p>
+  </article>
+  <article id="game">
+    <h3>LandMasterGame</h3>
+    <p><a href="../LandMaster.Game/LandMasterGame.cs">LandMasterGame.cs</a>
+      inherits <a href="../MonoGameLibrary/Core.cs">Core</a>. It sets the
+      window title and initial size. After the engine initializes its services,
+      it queues the initial <a href="#scene">GameScene</a>.</p>
+  </article>
+  <article id="scene">
+    <h3>GameScene</h3>
+    <p><a href="../LandMaster.Game/Scenes/GameScene.cs">GameScene.cs</a>
+      inherits <a href="../MonoGameLibrary/Scenes/Scene.cs">Scene</a>. Each
+      draw clears the current window backbuffer to RGB (48, 48, 48). There is
+      no separate render target or fixed internal raster at this stage.</p>
+  </article>
+  <article id="engine">
+    <h3>MonoGameLibrary</h3>
+    <p>The <a href="../MonoGameLibrary/README.md">engine submodule</a> owns
+      graphics, the game loop, input, audio services and scene disposal. Core
+      processes the queued scene transition on the next update, initializes
+      the scene and delegates subsequent update and draw calls to it.</p>
+  </article>
+
+  <h2>Relations</h2>
+  <table>
+    <thead><tr><th>From</th><th>Relation</th><th>To</th></tr></thead>
+    <tbody>
+      <tr><td>Desktop entry point</td><td>Creates and disposes</td><td>LandMasterGame</td></tr>
+      <tr><td>LandMasterGame</td><td>Inherits</td><td>Core</td></tr>
+      <tr><td>LandMasterGame</td><td>Creates and queues</td><td>GameScene</td></tr>
+      <tr><td>GameScene</td><td>Inherits</td><td>Scene</td></tr>
+      <tr><td>Core</td><td>Initializes, updates, draws and disposes</td><td>GameScene</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Current operation</h2>
+  <ol>
+    <li>Run <code>dotnet run --project LandMaster.Desktop</code>.</li>
+    <li>The engine creates the window and graphics device, then initializes
+      its services. LandMasterGame queues the empty scene.</li>
+    <li>The first update activates the scene. Each draw fills the game area
+      with dark gray, including after a window resize.</li>
+    <li>Escape or the window's close button exits. Disposing the game releases
+      the scene and engine resources.</li>
+  </ol>
+
+  <h2>Validation and scope</h2>
+  <p>Validation consists of Debug and Release builds and a visual smoke check
+    for startup, resizing and closing. No LandMaster automated tests exist
+    yet. MonoGameLibrary maintains its own separate GPU test project.</p>
+  <p>Terrain generation, UI, tilemaps, content watching and custom shaders are
+    outside this initial step.</p>
+</body>
+</html>

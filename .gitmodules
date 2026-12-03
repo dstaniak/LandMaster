@@ -1,0 +1,3 @@
+[submodule "MonoGameLibrary"]
+	path = MonoGameLibrary
+	url = git@github.com:dstaniak/MonoGameLibrary

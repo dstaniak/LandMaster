@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="MonoGameLibrary/MonoGameLibrary.csproj" />
+  <Project Path="LandMaster.Game/LandMaster.Game.csproj" />
+  <Project Path="LandMaster.Desktop/LandMaster.Desktop.csproj" />
+</Solution>
