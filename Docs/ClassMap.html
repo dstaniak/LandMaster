@@ -17,9 +17,10 @@
 </head>
 <body>
   <h1>LandMaster class map</h1>
-  <p>The initial desktop application opens a resizable 1280 × 720 window and
-    displays an empty <code>#303030</code> game area. The structure follows
-    DUI's desktop entry point, game host and scene, using MonoGameLibrary.</p>
+  <p>The desktop application displays a top-down 1280 × 720 voxel terrain in
+    a resizable window. Lower ground is dark green; higher ground is lighter.
+    The structure follows DUI's desktop entry point, game host and scene,
+    using MonoGameLibrary.</p>
 
   <h2>Application components</h2>
   <article id="program">
@@ -32,14 +33,48 @@
     <p><a href="../LandMaster.Game/LandMasterGame.cs">LandMasterGame.cs</a>
       inherits <a href="../MonoGameLibrary/Core.cs">Core</a>. It sets the
       window title and initial size. After the engine initializes its services,
-      it queues the initial <a href="#scene">GameScene</a>.</p>
+      it queues the terrain <a href="#scene">GameScene</a>.</p>
   </article>
   <article id="scene">
     <h3>GameScene</h3>
     <p><a href="../LandMaster.Game/Scenes/GameScene.cs">GameScene.cs</a>
-      inherits <a href="../MonoGameLibrary/Scenes/Scene.cs">Scene</a>. Each
-      draw clears the current window backbuffer to RGB (48, 48, 48). There is
-      no separate render target or fixed internal raster at this stage.</p>
+      inherits <a href="../MonoGameLibrary/Scenes/Scene.cs">Scene</a>. Loading
+      creates a randomly seeded terrain map, loads the height shader and
+      constructs its renderer. Drawing fills the viewport with that terrain.
+      Unloading disposes the renderer before releasing scene content.</p>
+  </article>
+  <article id="map">
+    <h3>TerrainMap and TerrainSector</h3>
+    <p><a href="../LandMaster.Game/Terrain/TerrainMap.cs">TerrainMap.cs</a>
+      owns the sectors covering the requested visible area and resolves voxel
+      coordinates to sector-local positions.
+      <a href="../LandMaster.Game/Terrain/TerrainSector.cs">TerrainSector.cs</a>
+      stores 64 × 64 normalized float heights in a contiguous array, avoiding
+      a managed object per voxel. Edge sectors remain full-sized; pixels
+      outside the visible map are not uploaded or drawn.</p>
+  </article>
+  <article id="generator">
+    <h3>TerrainGenerator</h3>
+    <p><a href="../LandMaster.Game/Terrain/TerrainGenerator.cs">TerrainGenerator.cs</a>
+      creates seeded wave parameters once, stored in immutable Octave records.
+      It combines sine waves at several scales using global voxel coordinates
+      on both axes. Heights stay in
+      [0, 1], with a shared normalization rather than separate sector ranges.
+      The same seed and coordinates produce the same height regardless of
+      sector boundaries or map size.</p>
+  </article>
+  <article id="renderer">
+    <h3>TerrainRenderer and height shader</h3>
+    <p><a href="../LandMaster.Game/Graphics/TerrainRenderer.cs">TerrainRenderer.cs</a>
+      retains the map and owns its GPU texture. It packs one height into each
+      texel once at construction; only the visual height is quantized to eight
+      bits. Each frame draws one rectangle with nearest-neighbor sampling.</p>
+    <p><a href="../LandMaster.Game/Content/Effects/TerrainHeight.fx">TerrainHeight.fx</a>
+      maps heights to a dark-green → green → pale palette. Each RGB component
+      increases monotonically with height. The scene's ContentManager owns
+      this effect; the renderer releases only its own texture.</p>
+    <p><a href="../LandMaster.Game/Content/Content.mgcb">Content.mgcb</a>
+      builds the effect through the desktop project's content build task.</p>
   </article>
   <article id="engine">
     <h3>MonoGameLibrary</h3>
@@ -58,6 +93,12 @@
       <tr><td>LandMasterGame</td><td>Creates and queues</td><td>GameScene</td></tr>
       <tr><td>GameScene</td><td>Inherits</td><td>Scene</td></tr>
       <tr><td>Core</td><td>Initializes, updates, draws and disposes</td><td>GameScene</td></tr>
+      <tr><td>GameScene</td><td>Creates and disposes</td><td>TerrainRenderer</td></tr>
+      <tr><td>GameScene</td><td>Creates</td><td>TerrainMap</td></tr>
+      <tr><td>TerrainMap</td><td>Owns</td><td>TerrainSector</td></tr>
+      <tr><td>TerrainSector</td><td>Samples global heights from</td><td>TerrainGenerator</td></tr>
+      <tr><td>TerrainRenderer</td><td>Retains data and uploads once</td><td>TerrainMap</td></tr>
+      <tr><td>TerrainRenderer</td><td>Draws with a borrowed effect</td><td>TerrainHeight shader</td></tr>
     </tbody>
   </table>
 
@@ -65,18 +106,21 @@
   <ol>
     <li>Run <code>dotnet run --project LandMaster.Desktop</code>.</li>
     <li>The engine creates the window and graphics device, then initializes
-      its services. LandMasterGame queues the empty scene.</li>
-    <li>The first update activates the scene. Each draw fills the game area
-      with dark gray, including after a window resize.</li>
+      its services. LandMasterGame queues the terrain scene.</li>
+    <li>The first update activates the scene, generates the terrain in sectors
+      and uploads the visible heights to a texture.</li>
+    <li>Each draw maps height to color on the GPU and fills the window with
+      the same terrain. At the initial size one texture pixel is one voxel;
+      resizing scales this image without changing terrain data.</li>
     <li>Escape or the window's close button exits. Disposing the game releases
       the scene and engine resources.</li>
   </ol>
 
   <h2>Validation and scope</h2>
-  <p>Validation consists of Debug and Release builds and a visual smoke check
-    for startup, resizing and closing. No LandMaster automated tests exist
-    yet. MonoGameLibrary maintains its own separate GPU test project.</p>
-  <p>Terrain generation, UI, tilemaps, content watching and custom shaders are
-    outside this initial step.</p>
+  <p>Validation includes Debug and Release builds, shader compilation, and a
+    visual check of elevation colors, sector continuity, resizing and closing.
+    MonoGameLibrary maintains its own separate GPU test project.</p>
+  <p>This step covers one terrain screen. Scrolling, sector streaming,
+    simulation, UI and shader hot reload are outside this demo.</p>
 </body>
 </html>

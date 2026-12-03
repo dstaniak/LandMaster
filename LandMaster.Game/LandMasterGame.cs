@@ -5,7 +5,7 @@ namespace LandMaster;
 
 public sealed class LandMasterGame : Core
 {
-    public LandMasterGame() : base("LandMaster", 1280, 720, false)
+    public LandMasterGame() : base("LandMaster", GameScene.TerrainWidth, GameScene.TerrainHeight, false)
     {
     }
 

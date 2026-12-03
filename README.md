@@ -1,7 +1,8 @@
 # LandMaster
 
-A sandbox simulation built with MonoGame. The initial application displays an
-empty, dark-gray (`#303030`) game screen in a resizable 1280 by 720 window.
+A sandbox simulation built with MonoGame. The demo displays one screen of
+voxel terrain from above in a resizable 1280 by 720 window. Low ground is dark
+green; higher ground becomes lighter, reaching pale colors on the peaks.
 
 ## Run
 
@@ -12,18 +13,37 @@ git submodule update --init --recursive
 dotnet run --project LandMaster.Desktop
 ```
 
-Press Escape or close the window to exit. Resizing fills the entire game area
-with the same background color.
+The shader is compiled with MonoGame's content pipeline. On macOS/Linux this
+requires Wine configured for MGFXC and the `MGFXC_WINE_PATH` environment
+variable, as in DUI. The local tool manifest pins the content builder version;
+the build restores it automatically.
+
+Press Escape or close the window to exit. Each launch creates a new random
+terrain. Resizing scales the same complete terrain image with nearest-neighbor
+sampling; it does not regenerate the map.
+
+## Terrain
+
+The map contains 1280 by 720 visible voxels, with one texture pixel per voxel.
+Heights are stored as normalized floats in compact 64 by 64 sectors. The final
+sector row extends beyond the visible map; only the requested area is drawn.
+
+Several seeded sine waves use both world coordinates to form hills and valleys.
+Shared wave parameters and normalization keep the terrain continuous across
+sector boundaries. The height texture is uploaded once when the scene loads.
+A pixel shader maps height to color, with every RGB component increasing as
+the height increases. Rendering uses one textured rectangle per frame.
 
 ## Structure
 
 - `LandMaster.Desktop`: executable entry point and desktop window setup.
-- `LandMaster.Game`: game initialization and the empty scene.
+- `LandMaster.Game`: game initialization, terrain data, generator, renderer
+  and height-color shader.
 - `MonoGameLibrary`: shared engine submodule, pinned to the same revision used
   by DUI. Provides the game loop, graphics device, scene lifecycle and input.
 
-The desktop/game/scene split follows DUI. Drawing currently clears the window
-backbuffer directly; there are no terrain, game UI, assets or custom shaders.
+The desktop/game/scene split follows DUI. This demo covers a single terrain
+view; scrolling, new-sector streaming and flora/fauna simulation are later work.
 
 See the [class map](Docs/ClassMap.html) for the startup and drawing flow.
 
@@ -34,6 +54,7 @@ dotnet build LandMaster.slnx
 dotnet build LandMaster.slnx -c Release
 ```
 
-For a visual smoke check, launch the game, resize the window, confirm the whole
-game area stays dark gray, and press Escape to confirm a clean exit. Rendering
-requires a desktop session with a graphics device.
+For a visual smoke check, launch the game and confirm that hills are lighter
+than valleys with no sector seams. Resize the window and confirm the same map
+remains visible, then press Escape to exit. Rendering requires a desktop
+session with a graphics device.

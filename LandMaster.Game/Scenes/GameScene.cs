@@ -1,4 +1,8 @@
+using System;
+using LandMaster.Graphics;
+using LandMaster.Terrain;
 using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 using MonoGameLibrary;
 using MonoGameLibrary.Scenes;
 
@@ -6,10 +10,28 @@ namespace LandMaster.Scenes;
 
 internal sealed class GameScene : Scene
 {
-    private static readonly Color BackgroundColor = new(48, 48, 48);
+    public const int TerrainWidth = 1280;
+    public const int TerrainHeight = 720;
+
+    private TerrainRenderer? _terrainRenderer;
+
+    public override void LoadContent()
+    {
+        // Keep the voxel data in the renderer's map for the lifetime of this scene.
+        var terrain = new TerrainMap(TerrainWidth, TerrainHeight, Random.Shared.Next());
+        Effect effect = Content.Load<Effect>("Effects/TerrainHeight");
+        _terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect);
+    }
 
     public override void Draw(GameTime gameTime)
     {
-        Core.GraphicsDevice.Clear(BackgroundColor);
+        _terrainRenderer?.Draw(Core.SpriteBatch, Core.GraphicsDevice.Viewport.Bounds);
+    }
+
+    public override void UnloadContent()
+    {
+        _terrainRenderer?.Dispose();
+        _terrainRenderer = null;
+        base.UnloadContent();
     }
 }
