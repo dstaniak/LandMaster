@@ -4,5 +4,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../MonoGameLibrary/MonoGameLibrary.csproj" />
+    <InternalsVisibleTo Include="LandMaster.Tests" />
   </ItemGroup>
 </Project>

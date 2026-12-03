@@ -117,6 +117,12 @@
   </ol>
 
   <h2>Validation and scope</h2>
+  <p><a href="../LandMaster.Tests/Program.cs">LandMaster.Tests</a> is a
+    GPU-free executable regression suite. Run it with
+    <code>dotnet run --project LandMaster.Tests</code>. It checks seed
+    reproducibility, different seeds, normalized height range and variation
+    on both axes, global sector coordinates, partial map edges and invalid
+    dimensions or indices.</p>
   <p>Validation includes Debug and Release builds, shader compilation, and a
     visual check of elevation colors, sector continuity, resizing and closing.
     MonoGameLibrary maintains its own separate GPU test project.</p>

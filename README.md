@@ -39,6 +39,7 @@ the height increases. Rendering uses one textured rectangle per frame.
 - `LandMaster.Desktop`: executable entry point and desktop window setup.
 - `LandMaster.Game`: game initialization, terrain data, generator, renderer
   and height-color shader.
+- `LandMaster.Tests`: GPU-free terrain regression checks.
 - `MonoGameLibrary`: shared engine submodule, pinned to the same revision used
   by DUI. Provides the game loop, graphics device, scene lifecycle and input.
 
@@ -52,7 +53,11 @@ See the [class map](Docs/ClassMap.html) for the startup and drawing flow.
 ```sh
 dotnet build LandMaster.slnx
 dotnet build LandMaster.slnx -c Release
+dotnet run --project LandMaster.Tests
 ```
+
+The regression suite checks seed reproducibility, height range and variation,
+global sector coordinates, partial edge sectors and invalid coordinates.
 
 For a visual smoke check, launch the game and confirm that hills are lighter
 than valleys with no sector seams. Resize the window and confirm the same map
