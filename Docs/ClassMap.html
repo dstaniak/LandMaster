@@ -60,16 +60,16 @@
     <p><code>using var game</code> obejmuje całe <code>Run()</code>. Escape lub zamknięcie okna kończy pracę gry i prowadzi do zwolnienia zasobów.</p>
   </template>
   <template id="operation-scene">
-    <p><strong>GameScene łączy przygotowanie terenu, rysowanie klatki i zwalnianie zasobów.</strong> Nie ma tu elementów interfejsu gry, przewijania ani aktualizowanej symulacji.</p>
+    <p><strong>GameScene łączy dane, sterowanie, rysowanie i cykl życia zasobów.</strong> Mapa ma 192 × 192 woksele w dziewięciu sektorach; ruch kamery nie generuje nowych sektorów.</p>
     <ol class="operation-flow" aria-label="Cykl życia sceny">
-      <li>LoadContent()<small>Nowe losowe ziarno i mapa 192 × 192, czyli 3 × 3 sektory.</small></li>
-      <li>Wczytanie TerrainHeight<small>Efekt należy do ContentManagera tej sceny.</small></li>
-      <li>Utworzenie TerrainRenderer<small>Renderer zachowuje mapę, tworzy kamerę i zasoby GPU.</small></li>
+      <li>LoadContent()<small>Losowanie terenu, wczytanie efektu i utworzenie renderera.</small></li>
+      <li>Wejście kamery<small>CameraController korzysta z kamery renderera. MacTrackpadInput obserwuje okno gry.</small></li>
+      <li>Update()<small>Scena odczytuje klawiaturę, mysz i gesty oraz uwzględnia przejęcie wejścia przez debug UI.</small></li>
       <li>Draw()<small>Czyszczenie koloru do #303030 i głębokości do 1, potem rysowanie terenu.</small></li>
-      <li>UnloadContent()<small>Najpierw renderer zwalnia siatki, teksturę i rasterizer.</small></li>
-      <li>Scene.UnloadContent()<small>ContentManager zwalnia efekt dopiero po jego odbiorcy.</small></li>
+      <li>Utrata fokusu<small>Reset ciągłości przeciągania oraz odrzucenie oczekujących gestów.</small></li>
+      <li>UnloadContent()<small>Odpięcie zdarzenia, zwolnienie monitora gestów i renderera, następnie zasobów sceny.</small></li>
     </ol>
-    <p>Core zarządza aktywną sceną, jej przejściami i wywołaniami. Bazowa Scene ma osobny magazyn zasobów, dzięki czemu zamknięcie sceny obejmuje również jej efekt.</p>
+    <p>Core odczytuje wejście przed aktualizacją aktywnej sceny. Na macOS scena używa dokładnych delt AppKit i pomija scroll MouseState, aby nie zastosować tego samego gestu dwukrotnie. Poza macOS pozostaje ścieżka klawiatury i myszy.</p>
   </template>
   <template id="operation-map">
     <p><strong>TerrainMap przechowuje wysokości w pełnych sektorach 64 × 64.</strong> Woksel jest wpisem tablicy, a nie osobnym obiektem zarządzanym.</p>
@@ -81,7 +81,7 @@
         <tr><th scope="row">Granica</th><td>Demo używa pełnych sektorów. Dla dowolnych wymiarów mapy dostęp i geometria respektują jej skończony rozmiar.</td></tr>
       </tbody></table></div>
     <p>Konstruktor tworzy jeden TerrainGenerator, następnie wypełnia wszystkie sektory próbkami we współrzędnych świata. Sektor nie zachowuje generatora. Pobieranie wysokości mapuje współrzędne na sektor i lokalny indeks.</p>
-    <p>Tekstura ma jeden teksel na woksel. Kamera używa 10 pikseli na jednostkę świata, więc płaska komórka w widoku 45°/45° zajmuje romb około 14,14 × 10 px.</p>
+    <p>Tekstura ma jeden teksel na woksel. Początkowa skala kamery to 10 pikseli na jednostkę świata; przy początkowym obrocie 45°/45° płaska komórka ma romb około 14,14 × 10 px. Sterowanie zmienia azymut i zoom.</p>
   </template>
   <template id="operation-generator">
     <p><strong>TerrainGenerator daje tę samą wysokość dla tego samego ziarna i współrzędnych globalnych.</strong> Nie losuje każdej próbki oddzielnie.</p>
@@ -94,27 +94,28 @@
     <p>Pierwsza długość fali wynosi około 128 wokseli, czyli dwa sektory, z losową zmianą ±15% na każdej osi. Współrzędne globalne i wspólny zakres zapobiegają powtarzaniu lokalnych wzorów oraz szwom na granicach sektorów.</p>
   </template>
   <template id="operation-renderer">
-    <p><strong>TerrainRenderer przygotowuje zasoby raz, a każdą klatkę rysuje z tych samych danych.</strong> Zachowuje TerrainMap; pożycza Effect należący do sceny.</p>
+    <p><strong>TerrainRenderer posiada kamerę i zasoby GPU terenu.</strong> Kontroler sceny zmienia udostępnioną kamerę; dane siatek i tekstury pozostają statyczne.</p>
     <ol class="operation-flow" aria-label="Rysowanie klatki">
-      <li>Sprawdzenie viewportu<small>Zmiana wymiarów aktualizuje ViewProjection; skala wokseli pozostaje stała.</small></li>
+      <li>Viewport i Revision<small>Zmiana rozmiaru okna lub stanu kamery aktualizuje macierz ViewProjection.</small></li>
       <li>Stany rysowania<small>Opaque, test głębokości, brak odrzucania ścian i MSAA.</small></li>
       <li>Tekstura wysokości<small>Jednorazowo przesłane bajty wysokości; dane CPU pozostają typu float.</small></li>
       <li>Shader i PointClamp<small>Projekcja wierzchołków i wybór koloru bez mieszania sąsiednich tekseli.</small></li>
       <li>TerrainMesh.Draw()<small>Wspólny bufor indeksów i jeden draw call na sektor, czyli dziewięć dla demo.</small></li>
       <li>Opcjonalna warstwa debug<small>Core może narysować ją po całej scenie.</small></li>
     </ol>
-    <p>Nie ma tu ścieżki SpriteBatch ani rysowania terenu jako jednego płaskiego prostokąta. Zmiana rozmiaru okna pokazuje większy lub mniejszy obszar w tej samej skali; nie generuje nowej mapy i nie przebudowuje buforów.</p>
-    <p>Przy zwalnianiu renderer usuwa bufory siatki, teksturę i rasterizer. Nie zwalnia pożyczonego efektu; robi to ContentManager sceny.</p>
+    <p>Przesuwanie, obrót, zoom i zmiana rozmiaru okna nie przebudowują siatek ani nie wysyłają ponownie danych terenu. Renderer zwalnia bufory, teksturę i rasterizer; pożyczony efekt zwalnia ContentManager sceny.</p>
   </template>
   <template id="operation-camera">
-    <p><strong>TerrainCamera pokazuje teren ortograficznie, pod kątem 45° nad poziomem i 45° wokół osi pionowej.</strong> Jest to widok zbliżony do izometrycznego.</p>
-    <ol class="operation-flow" aria-label="Skala i pozycja kamery">
-      <li>Granice świata<small>X/Z w jednostkach wokseli; wysokość Y w zakresie [0, 32].</small></li>
-      <li>Widok na środek<small>Renderer podaje wysokość próbki w środku mapy jako cel kamery; kierunek patrzenia jest stały.</small></li>
-      <li>Stała skala<small>10 px na jednostkę świata. Płaski woksel ma romb około 14,14 × 10 px, bez perspektywicznego zmniejszania w oddali.</small></li>
-      <li>Obszar viewportu<small>Szerokość i wysokość rzutu to rozmiar okna podzielony przez 10. Cały teren nie musi się mieścić na ekranie.</small></li>
+    <p><strong>TerrainCamera utrzymuje rzut ortograficzny i nachylenie 45°.</strong> Początkowy azymut wynosi 45°, a skala 10 px na jednostkę świata.</p>
+    <ol class="operation-flow" aria-label="Pozycja i projekcja kamery">
+      <li>Początkowy cel<small>Środek mapy na wysokości pobranej przez renderer. Wysokość celu pozostaje stała podczas przesuwania.</small></li>
+      <li>Pan()<small>Przesunięcie obrazu w pikselach jest przeliczane przez aktualny azymut i zoom na ruch celu w X/Z.</small></li>
+      <li>Granice mapy<small>Cel zatrzymuje się na granicy skończonego terenu, aby nie zgubić mapy.</small></li>
+      <li>Rotate() i ZoomBy()<small>Obrót i zoom zachowują cel w środku widoku. Zoom ma zakres 0,25–4× skali początkowej.</small></li>
+      <li>Revision<small>Rzeczywista zmiana stanu sygnalizuje rendererowi konieczność aktualizacji projekcji.</small></li>
+      <li>Viewport<small>Zmiana rozmiaru okna pokazuje inny obszar przy zachowaniu wybranego zoomu.</small></li>
     </ol>
-    <p>Renderer prosi o nową projekcję dopiero po zmianie rozmiaru viewportu. Zmienia się widoczny obszar, a nie rozmiar komórek. Poza granicą mapy widać szare tło. Demo nie ma jeszcze sterowania kamerą, przewijania świata ani tworzenia nowych sektorów podczas ruchu.</p>
+    <p>Przy początkowym obrocie i zoomie płaska komórka ma romb około 14,14 × 10 px. Kamera nie dopasowuje całej mapy do okna. Zakres głębokości obejmuje teren również po obrocie i przesunięciu celu do brzegu mapy.</p>
   </template>
   <template id="operation-mesh">
     <p><strong>TerrainMesh zamienia wysokości na ciągłą powierzchnię terenu.</strong> Aktualne demo nie tworzy osobnych ścian sześcianu dla każdego woksela.</p>
@@ -139,16 +140,41 @@
     <p>Zaokrąglenie kolorów usuwa ułamkowe wartości sprzyjające ditheringowi przestrzennemu. Gra wyłącza multisampling, a renderer wygładzanie krawędzi. Kod nie ustawia osobnej natywnej flagi GL_DITHER.</p>
   </template>
   <template id="operation-tests">
-    <p><strong>LandMaster.Tests uruchamia 11 przypadków bez tworzenia urządzenia GPU.</strong> Niezaliczenie przypadku daje niezerowy kod zakończenia procesu.</p>
+    <p><strong>LandMaster.Tests uruchamia 19 przypadków bez tworzenia urządzenia GPU.</strong> Niezaliczenie przypadku daje niezerowy kod zakończenia procesu.</p>
     <pre><code>dotnet build LandMaster.slnx
 dotnet build LandMaster.slnx -c Release
 dotnet run --project LandMaster.Tests</code></pre>
     <h3>Generator i dane — 6 przypadków</h3>
     <p>Powtarzalność ziarna, różnice między ziarnami, zakres i zmienność wysokości, globalne współrzędne sektorów, częściowe brzegi oraz nieprawidłowe wymiary i indeksy.</p>
-    <h3>Kamera i siatki — 5 przypadków</h3>
-    <p>Kąty 45°/45°, stała skala pikselowa dla różnych rozmiarów okna i mapy, cel na wysokości terenu oraz poprawny zakres głębokości. Także zgodność krawędzi sektorów, skończone granice częściowej siatki oraz poprawne indeksy i kierunek trójkątów.</p>
-    <h3>Kontrola obrazu</h3>
-    <p>Osobno sprawdzamy shader, relief, widoczne komórki, szare tło poza mapą i brak szwów. Zmiana rozmiaru okna powinna zmieniać widoczny obszar bez zmiany rozmiaru komórek. Poprzednie tymczasowe próby GPU nie są zapisanym zestawem testów projektu.</p>
+    <h3>Widok i siatki — 5 przypadków</h3>
+    <p>Początkowe kąty 45°/45°, skala niezależna od rozmiaru okna i mapy, cel na podanej wysokości oraz zakres głębokości. Także wspólne krawędzie sektorów, granice częściowej siatki oraz indeksy i kierunek trójkątów.</p>
+    <h3>Sterowanie — 8 przypadków</h3>
+    <p>Przesuwanie w pikselach po obrocie i zoomie, zachowanie celu podczas orbitowania, granice zoomu i mapy, zakres głębokości, klawiatura, przyciski myszy, reset fokusu, przejęcie wejścia przez UI oraz delty gestów niezależne od czasu klatki.</p>
+    <h3>Kontrola urządzenia i obrazu</h3>
+    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy rzeczywiste gesty macOS, sterowanie w działającej grze, brak skoków po powrocie z innej aplikacji lub debug UI, relief, szwy i zmianę rozmiaru okna. Testy shaderów na GPU nie należą do tego zestawu.</p>
+  </template>
+  <template id="operation-controller">
+    <p><strong>CameraController przekłada migawkę CameraInput na ruch kamery.</strong> Lewy przycisk i przeciąganie jednym palcem pozostają dla akcji gry.</p>
+    <div class="operation-table" tabindex="0" role="region" aria-label="Sterowanie kamerą"><table>
+      <thead><tr><th scope="col">Wejście</th><th scope="col">Przesuwanie</th><th scope="col">Obrót</th><th scope="col">Zoom</th></tr></thead><tbody>
+        <tr><th scope="row">Klawiatura</th><td>WASD względem widoku.</td><td>Q / E.</td><td>Z oddala, X przybliża.</td></tr>
+        <tr><th scope="row">Mysz</th><td>Przeciąganie prawym przyciskiem; także scroll.</td><td>Środkowy przycisk i ruch poziomy.</td><td>Z / X.</td></tr>
+        <tr><th scope="row">Touchpad macOS</th><td>Przewijanie dwoma palcami.</td><td>Shift + dwa palce poziomo.</td><td>Szczypanie / rozsuwanie palców.</td></tr>
+      </tbody></table></div>
+    <p>Klawiatura przesuwa obraz z szybkością 500 px/s; ruch po przekątnej jest normalizowany. Obrót ma 90°/s, a zoom zmienia się mnożnikowo. Przy długiej klatce czas sterowania jest ograniczony do 0,1 s. Delty przeciągania i gestów nie są mnożone przez czas klatki.</p>
+    <p>Przeciąganie wymaga tego samego wciśniętego przycisku w dwóch kolejnych dozwolonych odczytach. Reset po utracie fokusu i przejęcie myszy przez debug UI zapobiegają skokom. Kontroler nie reaguje na lewy przycisk.</p>
+  </template>
+  <template id="operation-trackpad">
+    <p><strong>MacTrackpadInput zbiera gesty AppKit tylko dla okna gry.</strong> Adapter C# uzyskuje natywne okno Cocoa z SDL i posiada uchwyt monitora.</p>
+    <ol class="operation-flow" aria-label="Natywne gesty macOS">
+      <li>Budowanie biblioteki<small>Na macOS xcrun clang kompiluje most Objective-C dla arm64 i x86_64; biblioteka trafia obok gry.</small></li>
+      <li>Lokalny monitor<small>Odbiera scroll i magnify w aktywnym oknie gry, bez globalnego przechwytywania wejścia.</small></li>
+      <li>Interpretacja gestu<small>Scroll przesuwa obraz, Shift + poziomy scroll obraca, a magnification daje logarytmiczną zmianę zoomu.</small></li>
+      <li>Read(enabled)<small>Odczyt zwraca skumulowane delty i czyści bufor. Wyłączony odczyt odrzuca oczekujące gesty.</small></li>
+      <li>Fokus i debug UI<small>Utrata aktywności czyści bufor; scena wyłącza zbieranie, gdy interfejs przejął wskaźnik.</small></li>
+      <li>Dispose()<small>Zwolnienie uchwytu usuwa monitor i obserwatory utraty fokusu.</small></li>
+    </ol>
+    <p>Monitor zwraca zdarzenia bez ich pochłaniania, więc SDL i debug UI nadal je otrzymują. Scena pomija ich ponowne odczytanie jako scroll MouseState. Systemowe ustawienie naturalnego przewijania jest zachowane. Poza macOS adapter nie ładuje AppKit i pozostaje nieaktywny.</p>
   </template>
 
 <script id="map-data" type="application/json">
@@ -167,8 +193,8 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "scene", "GameScene", "startup", "Łączy dane terenu, renderer i cykl życia sceny.",
-      "Losuje ziarno, tworzy mapę 192 × 192 z dziewięciu pełnych sektorów i ładuje efekt przez własny ContentManager. Każda klatka czyści kolor do #303030 oraz bufor głębokości, po czym rysuje teren. Przy zamykaniu zwalnia renderer przed zasobami sceny.",
-      [{"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 11}], "class"
+      "Tworzy mapę 192 × 192, renderer, kontroler i adapter gestów. W Update łączy klawiaturę, mysz i natywne gesty z uwzględnieniem debug UI. Przy utracie fokusu resetuje wejście. Draw czyści #303030 i głębokość, a zamknięcie zwalnia monitor gestów, renderer i zasoby sceny.",
+      [{"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 13}], "class"
     ],
     [
       "map", "TerrainMap", "terrain", "Przechowuje skończoną mapę podzieloną na sektory.",
@@ -192,12 +218,12 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "renderer", "TerrainRenderer", "graphics", "Rysuje siatki sektorów i kolory ich wysokości.",
-      "Zachowuje mapę oraz posiada kamerę, siatkę, teksturę wysokości i rasterizer; efekt pożycza od sceny. Dane GPU powstają raz. Renderer ustawia cel kamery na wysokości środka mapy, a po zmianie viewportu aktualizuje projekcję przy stałej skali wokseli. Rysowanie używa testu głębokości, próbkowania punktowego i wyłączonego MSAA.",
+      "Posiada kamerę, siatkę, teksturę i rasterizer; efekt pożycza od sceny. Dane GPU powstają raz. Zmiana viewportu lub Revision kamery aktualizuje ViewProjection bez przebudowy terenu. Początkowy cel znajduje się na wysokości środka mapy. Rysowanie używa głębokości, PointClamp i wyłączonego MSAA.",
       [{"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 9}], "class"
     ],
     [
-      "camera", "TerrainCamera", "graphics", "Utrzymuje stałą skalę widoku pod kątem 45°.",
-      "Patrzy na środek mapy na wysokości podanej przez renderer, z nachyleniem i obrotem 45°. Stała skala 10 px na jednostkę świata daje płaski woksel około 14,14 × 10 px. Zmiana rozmiaru okna pokazuje inny obszar bez dopasowania całej mapy. Szare tło jest widoczne poza granicą terenu.",
+      "camera", "TerrainCamera", "graphics", "Przesuwa, obraca i przybliża widok ortograficzny.",
+      "Utrzymuje nachylenie 45°, zmienny azymut i zoom 0,25–4×. Początkowo patrzy na środek mapy pod azymutem 45° przy skali 10 px na jednostkę. Pan przelicza piksele obrazu na ruch celu w X/Z, ograniczony do granic mapy; wysokość celu jest stała. Obrót i zoom zachowują cel w środku ekranu. Revision sygnalizuje zmianę rendererowi.",
       [{"path": "LandMaster.Game/Graphics/TerrainCamera.cs", "line": 7}], "class"
     ],
     [
@@ -226,14 +252,44 @@ dotnet run --project LandMaster.Tests</code></pre>
       [{"path": "MonoGameLibrary/Scenes/Scene.cs", "line": 7}], "class"
     ],
     [
-      "tests", "Program testów", "tests", "Uruchamia 11 przypadków regresji bez GPU.",
-      "Sześć przypadków sprawdza powtarzalność ziarna, różnice map, zakres i zmienność wysokości, globalne współrzędne sektorów oraz granice odczytów. Program dołącza pięć przypadków TerrainViewTests i zwraca niezerowy kod przy błędzie. Ten zestaw nie uruchamia testów shaderów na GPU.",
+      "tests", "Program testów", "tests", "Uruchamia 19 przypadków regresji bez GPU.",
+      "Sześć przypadków obejmuje generator i dane, pięć TerrainViewTests geometrię i widok, a osiem CameraControlTests sterowanie kamerą. Błąd daje niezerowy kod procesu. Testy wejścia używają migawek; rzeczywiste gesty AppKit i shader wymagają osobnego sprawdzenia.",
       [{"path": "LandMaster.Tests/Program.cs", "line": 7}], "entry"
     ],
     [
       "viewTests", "TerrainViewTests", "tests", "Sprawdza kamerę i geometrię sektorów bez GPU.",
-      "Pięć przypadków kontroluje kąty 45°, cel na podanej wysokości oraz stałą skalę 10 px niezależną od rozmiaru mapy i okna. Sprawdza zakres głębokości; narożniki mapy mogą być poza ekranem. Sprawdza też wspólne krawędzie sektorów, granice częściowego sektora oraz indeksy i kierunek trójkątów.",
+      "Pięć przypadków kontroluje początkowe kąty 45°, cel na podanej wysokości i skalę 10 px niezależną od rozmiaru mapy i okna. Sprawdza zakres głębokości, wspólne krawędzie sektorów, granice częściowego sektora oraz indeksy i kierunek trójkątów.",
       [{"path": "LandMaster.Tests/TerrainViewTests.cs", "line": 9}], "class"
+    ],
+    [
+      "controller", "CameraController", "graphics", "Przekłada klawiaturę, mysz i gesty na ruch kamery.",
+      "Stosuje WASD, obrót Q/E oraz zoom Z (oddalanie) i X (przybliżanie), a także prawy i środkowy przycisk myszy. Klawiatura zależy od czasu klatki, a delty gestów i przeciągania są stosowane bezpośrednio. Normalizuje przekątne, respektuje przejęcie wejścia przez UI i resetuje ciągłość przeciągania po utracie fokusu. Lewy przycisk pozostaje dla gry.",
+      [{"path": "LandMaster.Game/Input/CameraController.cs", "line": 9}], "class"
+    ],
+    [
+      "cameraInput", "CameraInput", "graphics", "Przenosi jedną migawkę sterowania kamerą.",
+      "Niezmienny rekord zawiera stan klawiatury i myszy, przesunięcie obrazu w pikselach, obrót w radianach, logarytmiczną zmianę zoomu oraz osobne zezwolenia dla klawiatury i wskaźnika. Scena składa go po odczycie wejścia i ocenie przejęcia przez debug UI.",
+      [{"path": "LandMaster.Game/Input/CameraInput.cs", "line": 10}], "record"
+    ],
+    [
+      "trackpad", "MacTrackpadInput", "graphics", "Odczytuje natywne gesty dla okna gry na macOS.",
+      "Posiada uchwyt mostu AppKit dla konkretnego NSWindow uzyskanego przez SDL. Read zwraca skumulowane delty i czyści bufor, a wyłączony odczyt je odrzuca. Dispose usuwa monitor. Na pozostałych systemach adapter jest nieaktywny i nie ładuje biblioteki macOS.",
+      [{"path": "LandMaster.Game/Input/MacTrackpadInput.cs", "line": 10}], "class"
+    ],
+    [
+      "trackpadFrame", "MacTrackpadFrame", "graphics", "Przenosi delty przewijania, obrotu i szczypania.",
+      "Niezmienny wynik odczytu zawiera ruch treści w pikselach (+prawo, +dół), obrót w radianach i logarytmiczny zoom (+przybliżenie). Wartości sumują zdarzenia między aktualizacjami; nie należy mnożyć ich przez czas klatki.",
+      [{"path": "LandMaster.Game/Input/MacTrackpadInput.cs", "line": 131}], "record"
+    ],
+    [
+      "nativeInput", "Most AppKit", "assets", "Zbiera scroll i magnify bez pochłaniania zdarzeń.",
+      "Lokalny monitor aplikacji przyjmuje zdarzenia tylko wewnątrz aktywnego okna gry. Obsługuje dokładny scroll, Shift + scroll poziomy oraz szczypanie. Utrata fokusu lub przejęcie wejścia czyści bufor i odrzuca kontynuację przerwanego gestu z fazami. Zwolnienie adaptera usuwa monitor i obserwatory. Projekt kompiluje uniwersalną bibliotekę macOS przez clang.",
+      [{"path": "LandMaster.Game/Native/MacTrackpadInput.m", "line": 12}], "native"
+    ],
+    [
+      "controlTests", "CameraControlTests", "tests", "Sprawdza ruch kamery i mapowanie wejścia bez GPU.",
+      "Osiem przypadków obejmuje przesuwanie względem widoku, orbitowanie, zoom i granice mapy. Kontroluje klawiaturę, przyciski myszy, brak reakcji na lewy przycisk, fokus i przejęcie wejścia przez UI oraz delty gestów. Nie zastępuje testu fizycznego touchpada.",
+      [{"path": "LandMaster.Tests/CameraControlTests.cs", "line": 10}], "class"
     ]
   ],
   "edges": [
@@ -242,31 +298,43 @@ dotnet run --project LandMaster.Tests</code></pre>
     ["game", "scene", "own", "tworzy i kolejkuje scenę", {"path": "LandMaster.Game/LandMasterGame.cs", "line": 21, "excerpt": "ChangeScene(new GameScene());"}, "overview,startup"],
     ["core", "scene", "use", "rysuje aktywną GameScene przez bazę Scene", {"path": "MonoGameLibrary/Core.cs", "line": 136, "excerpt": "s_activeScene.Draw(gameTime);"}, "overview,startup"],
     ["core", "sceneBase", "own", "zwalnia posiadaną aktywną scenę", {"path": "MonoGameLibrary/Core.cs", "line": 73, "excerpt": "s_activeScene?.Dispose();"}, "startup"],
-    ["scene", "sceneBase", "inherit", "rozszerza cykl życia sceny", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 11, "excerpt": "internal sealed class GameScene : Scene"}, "startup"],
-    ["scene", "map", "own", "tworzy mapę z nowym ziarnem", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 21, "excerpt": "var terrain = new TerrainMap(TerrainWidth, TerrainHeight, Random.Shared.Next());"}, "overview,startup,terrain,rendering"],
-    ["scene", "renderer", "own", "tworzy renderer i przejmuje jego cykl życia", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 23, "excerpt": "_terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect);"}, "overview,startup,terrain,rendering"],
-    ["scene", "shader", "own", "ładuje efekt przez ContentManager sceny", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 22, "excerpt": "Effect effect = Content.Load\u003cEffect>(\"Effects/TerrainHeight\");"}, "rendering"],
+    ["scene", "sceneBase", "inherit", "rozszerza cykl życia sceny", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 13, "excerpt": "internal sealed class GameScene : Scene"}, "startup"],
+    ["scene", "map", "own", "tworzy mapę z nowym ziarnem", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 25, "excerpt": "var terrain = new TerrainMap(TerrainWidth, TerrainHeight, Random.Shared.Next());"}, "overview,startup,terrain,rendering"],
+    ["scene", "renderer", "own", "tworzy renderer i przejmuje jego cykl życia", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 27, "excerpt": "_terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect);"}, "overview,startup,terrain,rendering,controls"],
+    ["scene", "shader", "own", "ładuje efekt przez ContentManager sceny", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 26, "excerpt": "Effect effect = Content.Load\u003cEffect>(\"Effects/TerrainHeight\");"}, "rendering"],
     ["map", "sector", "own", "posiada pełne sektory mapy", {"path": "LandMaster.Game/Terrain/TerrainMap.cs", "line": 30, "excerpt": "_sectors[sectorY * _sectorColumns + sectorX] =\n                    new TerrainSector(sectorX, sectorY, generator);"}, "terrain,validation"],
     ["map", "generator", "own", "tworzy generator na czas wypełnienia", {"path": "LandMaster.Game/Terrain/TerrainMap.cs", "line": 25, "excerpt": "var generator = new TerrainGenerator(seed);"}, "terrain,validation"],
     ["sector", "generator", "use", "pobiera wysokości w globalnych współrzędnych", {"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 23, "excerpt": "_heights[y * Size + x] = generator.GetHeight(\n                    checked(originX + x), checked(originY + y));"}, "terrain,validation"],
     ["generator", "octave", "own", "przechowuje parametry sześciu oktaw", {"path": "LandMaster.Game/Terrain/TerrainGenerator.cs", "line": 26, "excerpt": "_octaves[index] = new Octave(\n                Math.Cos(angle), Math.Sin(angle),\n                Math.Tau / wavelengthX, Math.Tau / wavelengthY,\n                random.NextDouble() * Math.Tau, random.NextDouble() * Math.Tau,\n                amplitude);"}, "terrain"],
-    ["renderer", "map", "use", "odczytuje wysokości do tekstury", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 89, "excerpt": "byte height = (byte)MathF.Round(terrain.GetHeight(x, y) * 255f);"}, "overview,startup,terrain,rendering"],
-    ["renderer", "camera", "own", "tworzy kamerę skierowaną na środek terenu", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 28, "excerpt": "_camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale, focusHeight);"}, "overview,rendering"],
-    ["renderer", "mesh", "own", "posiada siatki sektorów", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 34, "excerpt": "_mesh = new TerrainMesh(graphicsDevice, terrain);"}, "overview,rendering"],
-    ["renderer", "shader", "use", "przekazuje teksturę do pożyczonego efektu", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 63, "excerpt": "_effect.Parameters[\"HeightTexture\"].SetValue(_heightTexture);"}, "rendering"],
+    ["renderer", "map", "use", "odczytuje wysokości do tekstury", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 91, "excerpt": "byte height = (byte)MathF.Round(terrain.GetHeight(x, y) * 255f);"}, "overview,startup,terrain,rendering"],
+    ["renderer", "camera", "own", "tworzy kamerę skierowaną na środek terenu", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 29, "excerpt": "Camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale, focusHeight);"}, "overview,rendering,controls"],
+    ["renderer", "mesh", "own", "posiada siatki sektorów", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 35, "excerpt": "_mesh = new TerrainMesh(graphicsDevice, terrain);"}, "overview,rendering"],
+    ["renderer", "shader", "use", "przekazuje teksturę do pożyczonego efektu", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 65, "excerpt": "_effect.Parameters[\"HeightTexture\"].SetValue(_heightTexture);"}, "rendering"],
     ["mesh", "map", "use", "buduje geometrię z wysokości mapy", {"path": "LandMaster.Game/Graphics/TerrainMesh.cs", "line": 106, "excerpt": "float height = terrain.GetHeight(\n                    Math.Min(worldX, terrain.Width - 1), Math.Min(worldZ, terrain.Height - 1));"}, "overview,rendering,validation"],
     ["content", "shader", "use", "kompiluje shader do XNB", {"path": "LandMaster.Game/Content/Content.mgcb", "line": 12, "excerpt": "/build:Effects/TerrainHeight.fx"}, "validation"],
-    ["tests", "viewTests", "use", "dołącza pięć testów widoku", {"path": "LandMaster.Tests/Program.cs", "line": 15, "excerpt": "}.Concat(TerrainViewTests.Cases).ToArray();"}, "validation"],
+    ["tests", "viewTests", "use", "dołącza pięć testów widoku", {"path": "LandMaster.Tests/Program.cs", "line": 15, "excerpt": "}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases).ToArray();"}, "validation"],
     ["tests", "generator", "use", "sprawdza powtarzalność wysokości", {"path": "LandMaster.Tests/Program.cs", "line": 37, "excerpt": "var first = new TerrainGenerator(20261203);\n    var second = new TerrainGenerator(20261203);"}, "validation"],
     ["tests", "sector", "use", "sprawdza globalne współrzędne sektorów", {"path": "LandMaster.Tests/Program.cs", "line": 104, "excerpt": "var sector = new TerrainSector(position.X, position.Y, generator);"}, "validation"],
     ["tests", "map", "use", "sprawdza mapę i częściowe sektory", {"path": "LandMaster.Tests/Program.cs", "line": 123, "excerpt": "var map = new TerrainMap(width, height, seed);"}, "validation"],
     ["viewTests", "camera", "use", "sprawdza kąty, stałą skalę i głębokość", {"path": "LandMaster.Tests/TerrainViewTests.cs", "line": 25, "excerpt": "var camera = new TerrainCamera(192, 192, TerrainMesh.HeightScale, focusHeight);"}, "validation"],
-    ["viewTests", "mesh", "use", "sprawdza geometrię i wspólne krawędzie", {"path": "LandMaster.Tests/TerrainViewTests.cs", "line": 108, "excerpt": "VertexPositionTexture[] origin = TerrainMesh.CreateVertices(map, 0, 0);\n        VertexPositionTexture[] east = TerrainMesh.CreateVertices(map, 1, 0);\n        VertexPositionTexture[] south = TerrainMesh.CreateVertices(map, 0, 1);"}, "validation"]
+    ["viewTests", "mesh", "use", "sprawdza geometrię i wspólne krawędzie", {"path": "LandMaster.Tests/TerrainViewTests.cs", "line": 108, "excerpt": "VertexPositionTexture[] origin = TerrainMesh.CreateVertices(map, 0, 0);\n        VertexPositionTexture[] east = TerrainMesh.CreateVertices(map, 1, 0);\n        VertexPositionTexture[] south = TerrainMesh.CreateVertices(map, 0, 1);"}, "validation"],
+    ["core", "scene", "use", "aktualizuje tylko aktywną scenę", {"path": "MonoGameLibrary/Core.cs", "line": 111, "excerpt": "s_activeScene.Update(gameTime);"}, "controls"],
+    ["scene", "controller", "own", "tworzy kontroler kamery renderera", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 30, "excerpt": "_cameraController = new CameraController(_terrainRenderer.Camera);"}, "controls"],
+    ["scene", "trackpad", "own", "posiada adapter gestów okna gry", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 31, "excerpt": "_trackpad = new MacTrackpadInput(Core.Instance.Window.Handle);"}, "controls"],
+    ["scene", "cameraInput", "own", "składa migawkę z uwzględnieniem UI", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 73, "excerpt": "var input = new CameraInput(keyboard, Core.Input.Mouse.CurrentState,"}, "controls"],
+    ["scene", "trackpadFrame", "use", "odczytuje i opróżnia bufor gestów", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 50, "excerpt": "MacTrackpadFrame gestures = _trackpad.Read(pointerEnabled);"}, "controls"],
+    ["controller", "cameraInput", "use", "stosuje dozwolone wejście z migawki", {"path": "LandMaster.Game/Input/CameraController.cs", "line": 20, "excerpt": "public void Update(CameraInput input, float elapsedSeconds)"}, "controls"],
+    ["controller", "camera", "use", "przekazuje przesunięcie obrazu do kamery", {"path": "LandMaster.Game/Input/CameraController.cs", "line": 38, "excerpt": "camera.Pan(input.Pan);"}, "controls,validation"],
+    ["trackpad", "nativeInput", "own", "instaluje monitor dla okna Cocoa", {"path": "LandMaster.Game/Input/MacTrackpadInput.cs", "line": 34, "excerpt": "_handle = NativeMethods.Create(windowInfo.CocoaWindow);"}, "controls"],
+    ["trackpad", "trackpadFrame", "own", "zwraca delty od ostatniego odczytu", {"path": "LandMaster.Game/Input/MacTrackpadInput.cs", "line": 57, "excerpt": "return new MacTrackpadFrame((float)frame.PanX, (float)frame.PanY,"}, "controls"],
+    ["tests", "controlTests", "use", "dołącza osiem testów sterowania", {"path": "LandMaster.Tests/Program.cs", "line": 15, "excerpt": "}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases).ToArray();"}, "validation"],
+    ["controlTests", "controller", "use", "sprawdza klawiaturę, przyciski i gesty", {"path": "LandMaster.Tests/CameraControlTests.cs", "line": 121, "excerpt": "var controller = new CameraController(camera);"}, "validation"],
+    ["controlTests", "camera", "use", "sprawdza przesuwanie po obrocie i zoomie", {"path": "LandMaster.Tests/CameraControlTests.cs", "line": 39, "excerpt": "camera.Pan(drag);"}, "validation"]
   ],
   "views": [
     {
       "id": "overview", "title": "Przegląd",
-      "description": "Punkt wejścia, scena i renderer: dziewięć sektorów w stałej skali kamery 45°.",
+      "description": "Punkt wejścia, scena i renderer: dziewięć sektorów oraz sterowana kamera ortograficzna.",
       "columns": [["program", "game", "core"], ["scene", "map"], ["renderer", "camera", "mesh"]]
     },
     {
@@ -281,13 +349,18 @@ dotnet run --project LandMaster.Tests</code></pre>
     },
     {
       "id": "rendering", "title": "Renderowanie",
-      "description": "Statyczne siatki, tekstura wysokości i kolory RGB8. Kamera pokazuje teren przy stałej skali 10 px na jednostkę świata.",
+      "description": "Statyczne siatki i tekstura wysokości. Ruch kamery i viewport aktualizują projekcję bez przebudowy terenu.",
       "columns": [["scene", "map"], ["renderer", "camera"], ["mesh", "shader"]]
     },
     {
+      "id": "controls", "title": "Sterowanie",
+      "description": "Klawiatura, przyciski myszy i natywne gesty macOS zmieniają kamerę. Lewy przycisk pozostaje dla akcji gry.",
+      "columns": [["core", "scene", "cameraInput"], ["trackpad", "nativeInput", "trackpadFrame"], ["controller", "camera", "renderer"]]
+    },
+    {
       "id": "validation", "title": "Testy i zasoby",
-      "description": "11 testów bez GPU obejmuje dane, stałą skalę kamery i geometrię. Osobny przepływ budowania kompiluje shader do XNB.",
-      "columns": [["tests", "viewTests", "content"], ["generator", "sector", "shader"], ["map", "camera", "mesh"]]
+      "description": "19 testów bez GPU obejmuje dane, geometrię i sterowanie. MGCB osobno kompiluje shader do XNB.",
+      "columns": [["tests", "viewTests", "controlTests", "content"], ["generator", "sector", "shader", "controller"], ["map", "camera", "mesh"]]
     }
   ]
 }

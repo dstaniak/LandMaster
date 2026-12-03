@@ -11,12 +11,13 @@ internal sealed class TerrainRenderer : IDisposable
     private readonly GraphicsDevice _graphicsDevice;
     private readonly Texture2D _heightTexture;
     private readonly Effect _effect;
-    private readonly TerrainCamera _camera;
     private readonly TerrainMesh _mesh;
     private readonly RasterizerState _rasterizer;
     private Point _viewportSize;
+    private uint _cameraRevision;
 
     public TerrainMap Terrain { get; }
+    public TerrainCamera Camera { get; }
 
     public TerrainRenderer(GraphicsDevice graphicsDevice, TerrainMap terrain, Effect effect)
     {
@@ -25,7 +26,7 @@ internal sealed class TerrainRenderer : IDisposable
         _effect = effect;
         // Aim at the surface so the fixed-scale view starts on terrain for every seed.
         float focusHeight = terrain.GetHeight(terrain.Width / 2, terrain.Height / 2) * TerrainMesh.HeightScale;
-        _camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale, focusHeight);
+        Camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale, focusHeight);
         Color[] pixels = CreateHeightPixels(terrain);
         _heightTexture = new Texture2D(graphicsDevice, terrain.Width, terrain.Height);
         try
@@ -50,11 +51,12 @@ internal sealed class TerrainRenderer : IDisposable
     public void Draw()
     {
         Point viewportSize = _graphicsDevice.Viewport.Bounds.Size;
-        if (_viewportSize != viewportSize)
+        if (_viewportSize != viewportSize || _cameraRevision != Camera.Revision)
         {
             _effect.Parameters["ViewProjection"].SetValue(
-                _camera.GetViewProjection(viewportSize.X, viewportSize.Y));
+                Camera.GetViewProjection(viewportSize.X, viewportSize.Y));
             _viewportSize = viewportSize;
+            _cameraRevision = Camera.Revision;
         }
 
         _graphicsDevice.BlendState = BlendState.Opaque;
