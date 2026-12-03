@@ -12,7 +12,7 @@ var tests = new (string Name, Action Run)[]
     ("Sectors preserve global coordinates at every edge", SectorCoordinates),
     ("Partial edge sectors preserve the requested map", PartialMap),
     ("Dimensions and local indices reject invalid values", InvalidCoordinates)
-}.Concat(TerrainViewTests.Cases).ToArray();
+}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var test in tests)
