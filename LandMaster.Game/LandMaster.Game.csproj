@@ -6,4 +6,20 @@
     <ProjectReference Include="../MonoGameLibrary/MonoGameLibrary.csproj" />
     <InternalsVisibleTo Include="LandMaster.Tests" />
   </ItemGroup>
+  <PropertyGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <MacInputLibrary>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(BaseIntermediateOutputPath)', 'native', '$(Configuration)', '$(TargetFramework)', 'libLandMasterInput.dylib'))</MacInputLibrary>
+  </PropertyGroup>
+  <ItemGroup Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <Content Include="$(MacInputLibrary)" Link="libLandMasterInput.dylib"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildMacTrackpadInput" BeforeTargets="PrepareForBuild"
+          Condition="$([MSBuild]::IsOSPlatform('OSX')) And '$(DesignTimeBuild)' != 'true'"
+          Inputs="Native/MacTrackpadInput.m;$(MSBuildProjectFullPath)" Outputs="$(MacInputLibrary)">
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(MacInputLibrary)'))" />
+    <Exec Command="xcrun clang -dynamiclib -fobjc-arc -fvisibility=hidden -Wall -Wextra -Werror -arch arm64 -arch x86_64 -mmacosx-version-min=11.0 -framework AppKit &quot;$(MSBuildProjectDirectory)/Native/MacTrackpadInput.m&quot; -o &quot;$(MacInputLibrary)&quot;" />
+    <ItemGroup>
+      <FileWrites Include="$(MacInputLibrary)" />
+    </ItemGroup>
+  </Target>
 </Project>
