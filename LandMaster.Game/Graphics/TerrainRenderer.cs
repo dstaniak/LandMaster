@@ -5,23 +5,31 @@ using Microsoft.Xna.Framework.Graphics;
 
 namespace LandMaster.Graphics;
 
-/// <summary>Uploads one texel per voxel and draws its height through a shader.</summary>
+/// <summary>Draws a static heightfield and its voxel colors through an orthographic camera.</summary>
 internal sealed class TerrainRenderer : IDisposable
 {
+    private readonly GraphicsDevice _graphicsDevice;
     private readonly Texture2D _heightTexture;
     private readonly Effect _effect;
+    private readonly TerrainCamera _camera;
+    private readonly TerrainMesh _mesh;
+    private readonly RasterizerState _rasterizer;
+    private Point _viewportSize;
 
     public TerrainMap Terrain { get; }
 
     public TerrainRenderer(GraphicsDevice graphicsDevice, TerrainMap terrain, Effect effect)
     {
         Terrain = terrain;
+        _graphicsDevice = graphicsDevice;
         _effect = effect;
+        _camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale);
         Color[] pixels = CreateHeightPixels(terrain);
         _heightTexture = new Texture2D(graphicsDevice, terrain.Width, terrain.Height);
         try
         {
             _heightTexture.SetData(pixels);
+            _mesh = new TerrainMesh(graphicsDevice, terrain);
         }
         catch
         {
@@ -29,22 +37,43 @@ internal sealed class TerrainRenderer : IDisposable
             _heightTexture.Dispose();
             throw;
         }
+
+        _rasterizer = new RasterizerState
+        {
+            CullMode = CullMode.None,
+            MultiSampleAntiAlias = false
+        };
     }
 
-    public void Draw(SpriteBatch spriteBatch, Rectangle outputBounds)
+    public void Draw()
     {
-        spriteBatch.Begin(
-            blendState: BlendState.Opaque,
-            samplerState: SamplerState.PointClamp,
-            effect: _effect);
-        spriteBatch.Draw(_heightTexture, outputBounds, Color.White);
-        spriteBatch.End();
+        Point viewportSize = _graphicsDevice.Viewport.Bounds.Size;
+        if (_viewportSize != viewportSize)
+        {
+            _effect.Parameters["ViewProjection"].SetValue(
+                _camera.GetViewProjection(viewportSize.X, viewportSize.Y));
+            _viewportSize = viewportSize;
+        }
+
+        _graphicsDevice.BlendState = BlendState.Opaque;
+        _graphicsDevice.DepthStencilState = DepthStencilState.Default;
+        _graphicsDevice.RasterizerState = _rasterizer;
+        _effect.Parameters["HeightTexture"].SetValue(_heightTexture);
+
+        foreach (EffectPass pass in _effect.CurrentTechnique.Passes)
+        {
+            pass.Apply();
+            _graphicsDevice.SamplerStates[0] = SamplerState.PointClamp;
+            _mesh.Draw();
+        }
     }
 
     public void Dispose()
     {
-        // The scene's ContentManager owns the effect; this class owns the texture.
+        // The scene owns the effect; the renderer owns the mesh, texture and rasterizer.
+        _mesh.Dispose();
         _heightTexture.Dispose();
+        _rasterizer.Dispose();
     }
 
     private static Color[] CreateHeightPixels(TerrainMap terrain)

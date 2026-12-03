@@ -25,7 +25,9 @@ internal sealed class GameScene : Scene
 
     public override void Draw(GameTime gameTime)
     {
-        _terrainRenderer?.Draw(Core.SpriteBatch, Core.GraphicsDevice.Viewport.Bounds);
+        Core.GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer,
+            new Color(48, 48, 48), 1f, 0);
+        _terrainRenderer?.Draw();
     }
 
     public override void UnloadContent()
