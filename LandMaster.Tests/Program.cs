@@ -12,7 +12,8 @@ var tests = new (string Name, Action Run)[]
     ("Sectors preserve global coordinates at every edge", SectorCoordinates),
     ("World samples resolve across positive and negative sector edges", WorldCoordinates),
     ("Sector indices outside the shared border are rejected", InvalidCoordinates)
-}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases).ToArray();
+}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases)
+    .Concat(TerrainStreamingTests.Cases).ToArray();
 
 int failures = 0;
 foreach (var test in tests)
