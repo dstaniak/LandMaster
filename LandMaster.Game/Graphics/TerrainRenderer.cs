@@ -1,40 +1,49 @@
 using System;
+using System.Collections.Generic;
 using LandMaster.Terrain;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Graphics;
 
 namespace LandMaster.Graphics;
 
-/// <summary>Draws a static heightfield and its voxel colors through an orthographic camera.</summary>
+/// <summary>Owns GPU sectors around the current view and releases those left behind.</summary>
 internal sealed class TerrainRenderer : IDisposable
 {
     private readonly GraphicsDevice _graphicsDevice;
-    private readonly Texture2D _heightTexture;
     private readonly Effect _effect;
-    private readonly TerrainCamera _camera;
-    private readonly TerrainMesh _mesh;
+    private readonly IndexBuffer _indexBuffer;
+    private readonly Dictionary<Point, TerrainMesh> _meshes = new();
     private readonly RasterizerState _rasterizer;
+    private Rectangle _residentBounds;
     private Point _viewportSize;
+    private uint _cameraRevision;
+    private bool _disposed;
 
     public TerrainMap Terrain { get; }
+    public TerrainCamera Camera { get; }
 
-    public TerrainRenderer(GraphicsDevice graphicsDevice, TerrainMap terrain, Effect effect)
+    public TerrainRenderer(GraphicsDevice graphicsDevice, TerrainMap terrain,
+        Effect effect, TerrainCamera camera)
     {
+        ArgumentNullException.ThrowIfNull(graphicsDevice);
+        ArgumentNullException.ThrowIfNull(terrain);
+        ArgumentNullException.ThrowIfNull(effect);
+        ArgumentNullException.ThrowIfNull(camera);
+
         Terrain = terrain;
+        Camera = camera;
         _graphicsDevice = graphicsDevice;
         _effect = effect;
-        _camera = new TerrainCamera(terrain.Width, terrain.Height, TerrainMesh.HeightScale);
-        Color[] pixels = CreateHeightPixels(terrain);
-        _heightTexture = new Texture2D(graphicsDevice, terrain.Width, terrain.Height);
+        ushort[] indices = TerrainMesh.CreateIndices();
+        _indexBuffer = new IndexBuffer(graphicsDevice, IndexElementSize.SixteenBits,
+            indices.Length, BufferUsage.WriteOnly);
         try
         {
-            _heightTexture.SetData(pixels);
-            _mesh = new TerrainMesh(graphicsDevice, terrain);
+            _indexBuffer.SetData(indices);
         }
         catch
         {
-            // A failed constructor cannot hand texture ownership to the scene.
-            _heightTexture.Dispose();
+            _indexBuffer.Dispose();
             throw;
         }
 
@@ -47,48 +56,89 @@ internal sealed class TerrainRenderer : IDisposable
 
     public void Draw()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
         Point viewportSize = _graphicsDevice.Viewport.Bounds.Size;
-        if (_viewportSize != viewportSize)
+        if (_viewportSize != viewportSize || _cameraRevision != Camera.Revision)
         {
+            UpdateSectors(Camera.GetVisibleSectorBounds(viewportSize.X, viewportSize.Y));
             _effect.Parameters["ViewProjection"].SetValue(
-                _camera.GetViewProjection(viewportSize.X, viewportSize.Y));
+                Camera.GetViewProjection(viewportSize.X, viewportSize.Y));
             _viewportSize = viewportSize;
+            _cameraRevision = Camera.Revision;
         }
 
         _graphicsDevice.BlendState = BlendState.Opaque;
         _graphicsDevice.DepthStencilState = DepthStencilState.Default;
         _graphicsDevice.RasterizerState = _rasterizer;
-        _effect.Parameters["HeightTexture"].SetValue(_heightTexture);
-
-        foreach (EffectPass pass in _effect.CurrentTechnique.Passes)
+        foreach (TerrainMesh mesh in _meshes.Values)
         {
-            pass.Apply();
-            _graphicsDevice.SamplerStates[0] = SamplerState.PointClamp;
-            _mesh.Draw();
+            mesh.Draw(_indexBuffer, _effect);
         }
     }
 
     public void Dispose()
     {
-        // The scene owns the effect; the renderer owns the mesh, texture and rasterizer.
-        _mesh.Dispose();
-        _heightTexture.Dispose();
+        if (_disposed)
+        {
+            return;
+        }
+
+        // The scene owns the effect. Each mesh owns its texture and vertices;
+        // only the common triangle indices belong directly to the renderer.
+        foreach (TerrainMesh mesh in _meshes.Values)
+        {
+            mesh.Dispose();
+        }
+
+        _meshes.Clear();
+        _indexBuffer.Dispose();
         _rasterizer.Dispose();
+        _disposed = true;
     }
 
-    private static Color[] CreateHeightPixels(TerrainMap terrain)
+    private void UpdateSectors(Rectangle bounds)
     {
-        var pixels = new Color[checked(terrain.Width * terrain.Height)];
-        for (int y = 0; y < terrain.Height; y++)
+        if (_residentBounds == bounds)
         {
-            for (int x = 0; x < terrain.Width; x++)
+            return;
+        }
+
+        var obsolete = new List<Point>();
+        foreach (Point position in _meshes.Keys)
+        {
+            if (!bounds.Contains(position))
             {
-                // Only presentation is quantized; the sector retains its float height.
-                byte height = (byte)MathF.Round(terrain.GetHeight(x, y) * 255f);
-                pixels[y * terrain.Width + x] = new Color(height, height, height, byte.MaxValue);
+                obsolete.Add(position);
             }
         }
 
-        return pixels;
+        foreach (Point position in obsolete)
+        {
+            _meshes[position].Dispose();
+            _meshes.Remove(position);
+        }
+
+        // Procedural sectors can be recreated from the same world seed.
+        // Evict both copies so exploration cannot grow CPU or GPU memory forever.
+        Terrain.RetainSectors(bounds);
+        Terrain.PrepareSectors(bounds);
+        for (int sectorY = bounds.Top; sectorY < bounds.Bottom; sectorY++)
+        {
+            for (int sectorX = bounds.Left; sectorX < bounds.Right; sectorX++)
+            {
+                var position = new Point(sectorX, sectorY);
+                if (_meshes.ContainsKey(position))
+                {
+                    continue;
+                }
+
+                TerrainSector sector = Terrain.GetSector(sectorX, sectorY);
+                var mesh = new TerrainMesh(_graphicsDevice, sector, sectorX, sectorY);
+                _meshes.Add(position, mesh);
+            }
+        }
+
+        // Publish only after all missing sectors have been uploaded successfully.
+        _residentBounds = bounds;
     }
 }

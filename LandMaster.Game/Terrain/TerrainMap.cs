@@ -1,49 +1,114 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Microsoft.Xna.Framework;
 
 namespace LandMaster.Terrain;
 
-/// <summary>A finite demo view backed by complete sectors, including its edges.</summary>
+/// <summary>Generates sectors on demand from one seed and caches the current view.</summary>
 internal sealed class TerrainMap
 {
-    private readonly int _sectorColumns;
-    private readonly TerrainSector[] _sectors;
+    private readonly TerrainGenerator _generator;
+    private readonly Dictionary<Point, TerrainSector> _sectors = [];
+    private readonly List<Point> _sectorsToRemove = [];
 
-    public int Width { get; }
-    public int Height { get; }
+    public int ResidentSectorCount => _sectors.Count;
 
-    public TerrainMap(int width, int height, int seed)
+    public TerrainMap(int seed)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
+        _generator = new TerrainGenerator(seed);
+    }
 
-        Width = width;
-        Height = height;
-        _sectorColumns = (width - 1) / TerrainSector.Size + 1;
-        int sectorRows = (height - 1) / TerrainSector.Size + 1;
-        _sectors = new TerrainSector[checked(_sectorColumns * sectorRows)];
-
-        var generator = new TerrainGenerator(seed);
-        for (int sectorY = 0; sectorY < sectorRows; sectorY++)
+    public TerrainSector GetSector(int sectorX, int sectorY)
+    {
+        var position = new Point(sectorX, sectorY);
+        if (!_sectors.TryGetValue(position, out TerrainSector? sector))
         {
-            for (int sectorX = 0; sectorX < _sectorColumns; sectorX++)
-            {
-                _sectors[sectorY * _sectorColumns + sectorX] =
-                    new TerrainSector(sectorX, sectorY, generator);
-            }
+            sector = new TerrainSector(sectorX, sectorY, _generator);
+            _sectors.Add(position, sector);
         }
+
+        return sector;
     }
 
     public float GetHeight(int x, int y)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(x);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(x, Width);
-        ArgumentOutOfRangeException.ThrowIfNegative(y);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(y, Height);
+        int sectorX = GetSectorCoordinate(x);
+        int sectorY = GetSectorCoordinate(y);
+        TerrainSector sector = GetSector(sectorX, sectorY);
 
-        int sectorX = x / TerrainSector.Size;
-        int sectorY = y / TerrainSector.Size;
-        TerrainSector sector = _sectors[sectorY * _sectorColumns + sectorX];
+        return sector.GetHeight(x - sectorX * TerrainSector.Size, y - sectorY * TerrainSector.Size);
+    }
 
-        return sector.GetHeight(x % TerrainSector.Size, y % TerrainSector.Size);
+    /// <summary>Completes missing sectors in the rectangle before returning to the renderer.</summary>
+    public void PrepareSectors(Rectangle sectorBounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Height);
+
+        var missing = new List<Point>();
+        for (int y = sectorBounds.Top; y < sectorBounds.Bottom; y++)
+        {
+            for (int x = sectorBounds.Left; x < sectorBounds.Right; x++)
+            {
+                var position = new Point(x, y);
+                if (!_sectors.ContainsKey(position))
+                {
+                    missing.Add(position);
+                }
+            }
+        }
+
+        if (missing.Count < 4)
+        {
+            foreach (Point position in missing)
+            {
+                GetSector(position.X, position.Y);
+            }
+
+            return;
+        }
+
+        // The generator is immutable. Workers write independent array slots;
+        // only this calling thread reads or updates the sector dictionary.
+        var generated = new TerrainSector[missing.Count];
+        Parallel.For(0, missing.Count, index =>
+        {
+            Point position = missing[index];
+            generated[index] = new TerrainSector(position.X, position.Y, _generator);
+        });
+
+        for (int index = 0; index < missing.Count; index++)
+        {
+            _sectors.Add(missing[index], generated[index]);
+        }
+    }
+
+    /// <summary>Keeps only sectors inside the rectangle; right and bottom are exclusive.</summary>
+    public void RetainSectors(Rectangle sectorBounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Height);
+
+        _sectorsToRemove.Clear();
+        foreach (Point position in _sectors.Keys)
+        {
+            if (!sectorBounds.Contains(position))
+            {
+                _sectorsToRemove.Add(position);
+            }
+        }
+
+        foreach (Point position in _sectorsToRemove)
+        {
+            _sectors.Remove(position);
+        }
+    }
+
+    private static int GetSectorCoordinate(int worldCoordinate)
+    {
+        int sector = Math.DivRem(worldCoordinate, TerrainSector.Size, out int remainder);
+        // Integer division truncates toward zero; sector -1 owns voxels -64 through -1.
+        return remainder < 0 ? sector - 1 : sector;
     }
 }

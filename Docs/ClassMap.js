@@ -307,8 +307,8 @@
     detail.replaceChildren();
     if (!selected) {
       detail.append(html("span","eyebrow","Jak czytać mapę"),html("h2","","Wybierz klasę"),html("p","","Kliknięcie podświetla bezpośrednie powiązania. Panel pokazuje również relacje z innych modułów; kliknięcie ich nazwy przenosi do odpowiedniego widoku."));
-      detail.append(html("h3","","Od danych do obrazu"),html("p","","TerrainMap przechowuje wysokości w sektorach 64 × 64. TerrainRenderer przygotowuje teksturę i siatki raz, a potem rysuje teren przez kamerę ortograficzną i shader."));
-      detail.append(html("h3","","Obecny zakres"),html("p","","Demo obejmuje 1280 × 720 wokseli i kamerę 45°/45°. Wysokość zmienia geometrię oraz kolor. Poza skończoną mapą widać szare tło; przewijanie i symulacja są kolejnymi etapami."));
+      detail.append(html("h3","","Od danych do obrazu"),html("p","","TerrainMap generuje sektory 64 × 64 ze wspólnego ziarna. TerrainRenderer utrzymuje siatki i tekstury wokół widoku, zwalnia odległe zasoby i rysuje teren przez kamerę ortograficzną oraz shader."));
+      detail.append(html("h3","","Obecny zakres"),html("p","","Kamera swobodnie przesuwa się poza początkowe 3 × 3 sektory, a nowe fragmenty terenu powstają bez szwów. Startuje przy 45°/45° i 10 px na jednostkę. WASD, QE, ZX, prawy i środkowy przycisk myszy oraz gesty macOS sterują widokiem. Lewy przycisk pozostaje dla akcji gry; symulacja jest kolejnym etapem."));
       detail.append(html("p","empty","To migawka wybranych klas. Pokazane strzałki są powiązaniami w kodzie; nie określają kolejności wykonywania. Pliki źródłowe otwierają się w nowej karcie, a numer linii podano przy odwołaniu."));
       return;
     }

@@ -13,17 +13,18 @@ internal static class TerrainViewTests
     public static (string Name, Action Run)[] Cases { get; } = new (string Name, Action Run)[]
     {
         ("Camera views the map at 45-degree elevation and azimuth", CameraAngles),
-        ("Camera fits all corners without stretching after resize", CameraFraming),
-        ("Adjacent sector meshes share positions and texture coordinates", SharedEdges),
-        ("Partial sector geometry stays within the finite map", PartialSector),
+        ("Camera preserves voxel pixel scale across map sizes and viewports", CameraScale),
+        ("Adjacent sector meshes share geometry across all world quadrants", SharedEdges),
+        ("Sector textures map one local texel to every world cell", SectorTextureCoordinates),
         ("Sector triangles stay in bounds with consistent winding", TriangleIndices)
     };
 
     private static void CameraAngles()
     {
-        var camera = new TerrainCamera(1280, 720, TerrainMesh.HeightScale);
+        float focusHeight = TerrainMesh.HeightScale * 0.3f;
+        var camera = new TerrainCamera(192, 192, TerrainMesh.HeightScale, focusHeight);
         Matrix inverseView = Matrix.Invert(camera.View);
-        Vector3 center = new(640, TerrainMesh.HeightScale * 0.5f, 360);
+        Vector3 center = new(96, focusHeight, 96);
         Vector3 direction = Vector3.Normalize(inverseView.Translation - center);
         float elevation = MathF.Atan2(direction.Y,
             new Vector2(direction.X, direction.Z).Length());
@@ -37,95 +38,127 @@ internal static class TerrainViewTests
         Check(viewedCenter.Z < 0, "The map must be in front of the camera.");
     }
 
-    private static void CameraFraming()
+    private static void CameraScale()
     {
-        var size = new Vector3(1280, TerrainMesh.HeightScale, 720);
-        var camera = new TerrainCamera((int)size.X, (int)size.Z, size.Y);
-        Matrix inverseView = Matrix.Invert(camera.View);
-        Vector3 center = size * 0.5f;
-        Vector3 right = Vector3.Normalize(inverseView.Right) * 10f;
-        Vector3 up = Vector3.Normalize(inverseView.Up) * 10f;
+        var maps = new[] { new Point(192, 192), new Point(67, 69), new Point(1280, 720) };
         var viewports = new[] { new Point(1280, 720), new Point(720, 1280), new Point(1920, 360) };
-
-        foreach (Point dimensions in viewports)
+        foreach (Point map in maps)
         {
-            var viewport = new Viewport(0, 0, dimensions.X, dimensions.Y);
-            Matrix viewProjection = camera.GetViewProjection(dimensions.X, dimensions.Y);
-            foreach (Vector3 corner in new BoundingBox(Vector3.Zero, size).GetCorners())
+            var size = new Vector3(map.X, TerrainMesh.HeightScale, map.Y);
+            float focusHeight = size.Y * 0.3f;
+            var camera = new TerrainCamera(map.X, map.Y, size.Y, focusHeight);
+            Matrix inverseView = Matrix.Invert(camera.View);
+            Vector3 center = new(size.X * 0.5f, focusHeight, size.Z * 0.5f);
+            Vector3 right = Vector3.Normalize(inverseView.Right);
+            Vector3 up = Vector3.Normalize(inverseView.Up);
+
+            foreach (Point dimensions in viewports)
             {
-                Vector3 screen = Project(corner, viewport, viewProjection);
-                Check(screen.X > 0 && screen.X < viewport.Width &&
-                      screen.Y > 0 && screen.Y < viewport.Height &&
-                      screen.Z > 0 && screen.Z < 1,
-                    $"Map corner {corner} is clipped in {dimensions}.");
+                var viewport = new Viewport(0, 0, dimensions.X, dimensions.Y);
+                Matrix viewProjection = camera.GetViewProjection(dimensions.X, dimensions.Y);
+                foreach (Vector3 corner in new BoundingBox(Vector3.Zero, size).GetCorners())
+                {
+                    Vector3 screen = Project(corner, viewport, viewProjection);
+                    // Fixed scale may crop X/Y; the depth range must still contain the terrain.
+                    Check(screen.Z >= 0 && screen.Z <= 1,
+                        $"Map corner {corner} is depth-clipped for map {map} in {dimensions}.");
+                }
+
+                Vector3 screenCenter = Project(center, viewport, viewProjection);
+                Near(dimensions.X * 0.5f, screenCenter.X, "Horizontal screen center");
+                Near(dimensions.Y * 0.5f, screenCenter.Y, "Vertical screen center");
+                Vector3 screenRight = Project(center + right, viewport, viewProjection);
+                Vector3 screenUp = Project(center + up, viewport, viewProjection);
+                Near(10f, screenRight.X - screenCenter.X, $"Horizontal pixel scale for {map} in {dimensions}");
+                Near(10f, screenCenter.Y - screenUp.Y, $"Vertical pixel scale for {map} in {dimensions}");
+                Near(screenCenter.Y, screenRight.Y, "Camera-right motion must stay horizontal");
+                Near(screenCenter.X, screenUp.X, "Camera-up motion must stay vertical");
+                CheckVoxelFootprint(center, viewport, viewProjection);
+
+                Vector3 raised = Project(center + Vector3.Up, viewport, viewProjection);
+                Check(raised.Y < screenCenter.Y, "Greater terrain height must move upward on screen.");
+                Near(screenCenter.X, raised.X, "Raising terrain must not shift it sideways");
             }
-
-            Vector3 screenCenter = Project(center, viewport, viewProjection);
-            float horizontal = Vector3.Distance(screenCenter, Project(center + right, viewport, viewProjection));
-            float vertical = Vector3.Distance(screenCenter, Project(center + up, viewport, viewProjection));
-            Near(horizontal, vertical, $"Unequal world-unit scaling in {dimensions}");
-
-            Vector3 raised = Project(center + Vector3.Up * 20f, viewport, viewProjection);
-            Check(raised.Y < screenCenter.Y, "Greater terrain height must move upward on screen.");
-            Near(screenCenter.X, raised.X, "Raising terrain must not shift it sideways");
         }
+    }
+
+    private static void CheckVoxelFootprint(Vector3 origin, Viewport viewport, Matrix viewProjection)
+    {
+        Vector3[] corners =
+        {
+            origin, origin + Vector3.UnitX, origin + Vector3.UnitZ,
+            origin + Vector3.UnitX + Vector3.UnitZ
+        };
+        Vector3 minimum = new(float.MaxValue);
+        Vector3 maximum = new(float.MinValue);
+        foreach (Vector3 corner in corners)
+        {
+            Vector3 screen = Project(corner, viewport, viewProjection);
+            minimum = Vector3.Min(minimum, screen);
+            maximum = Vector3.Max(maximum, screen);
+        }
+
+        Near(MathF.Sqrt(2f) * 10f, maximum.X - minimum.X, "Flat voxel width in pixels");
+        Near(10f, maximum.Y - minimum.Y, "Flat voxel height in pixels");
     }
 
     private static void SharedEdges()
     {
-        var map = new TerrainMap(130, 131, 17);
-        VertexPositionTexture[] origin = TerrainMesh.CreateVertices(map, 0, 0);
-        VertexPositionTexture[] east = TerrainMesh.CreateVertices(map, 1, 0);
-        VertexPositionTexture[] south = TerrainMesh.CreateVertices(map, 0, 1);
-        for (int coordinate = 0; coordinate < VertexRowSize; coordinate++)
+        var map = new TerrainMap(17);
+        foreach (Point position in new[] { new Point(0, 0), new Point(-1, -1), new Point(-5, 3) })
         {
-            EqualVertex(origin[coordinate * VertexRowSize + TerrainSector.Size],
-                east[coordinate * VertexRowSize], "East sector edge");
-            EqualVertex(origin[TerrainSector.Size * VertexRowSize + coordinate],
-                south[coordinate], "South sector edge");
+            int x = position.X;
+            int y = position.Y;
+            VertexPositionTexture[] origin = TerrainMesh.CreateVertices(map.GetSector(x, y), x, y);
+            VertexPositionTexture[] east = TerrainMesh.CreateVertices(map.GetSector(x + 1, y), x + 1, y);
+            VertexPositionTexture[] south = TerrainMesh.CreateVertices(map.GetSector(x, y + 1), x, y + 1);
+            VertexPositionTexture[] diagonal = TerrainMesh.CreateVertices(
+                map.GetSector(x + 1, y + 1), x + 1, y + 1);
+            for (int coordinate = 0; coordinate < VertexRowSize; coordinate++)
+            {
+                EqualPosition(origin[coordinate * VertexRowSize + TerrainSector.Size],
+                    east[coordinate * VertexRowSize], "East sector edge");
+                EqualPosition(origin[TerrainSector.Size * VertexRowSize + coordinate],
+                    south[coordinate], "South sector edge");
+            }
+
+            EqualPosition(origin[^1], diagonal[0], "Four-sector corner");
+            Near(1, origin[^1].TextureCoordinate.X, "Local UV ends at the eastern edge");
+            Near(0, diagonal[0].TextureCoordinate.X, "Neighbor local UV starts at zero");
         }
     }
 
-    private static void PartialSector()
+    private static void SectorTextureCoordinates()
     {
-        var map = new TerrainMap(67, 69, 42);
-        VertexPositionTexture[] vertices = TerrainMesh.CreateVertices(map, 1, 1);
-        Check(vertices.Length == VertexRowSize * VertexRowSize, "Unexpected sector vertex count.");
-        bool reachedEast = false;
-        bool reachedSouth = false;
-        foreach (VertexPositionTexture vertex in vertices)
+        var map = new TerrainMap(42);
+        foreach (Point position in new[] { new Point(2, 3), new Point(-2, -3) })
         {
-            Vector3 position = vertex.Position;
-            Vector2 uv = vertex.TextureCoordinate;
-            Check(float.IsFinite(position.X) && float.IsFinite(position.Y) && float.IsFinite(position.Z),
-                "A partial sector contains a nonfinite position.");
-            Check(position.X >= TerrainSector.Size && position.X <= map.Width &&
-                  position.Z >= TerrainSector.Size && position.Z <= map.Height &&
-                  position.Y >= 0 && position.Y <= TerrainMesh.HeightScale,
-                $"Partial sector extends beyond the finite map: {position}.");
-            Check(float.IsFinite(uv.X) && float.IsFinite(uv.Y) &&
-                  uv.X >= 0 && uv.X <= 1 && uv.Y >= 0 && uv.Y <= 1,
-                $"Invalid partial sector texture coordinate: {uv}.");
-            if (position.X == map.Width)
+            VertexPositionTexture[] vertices = TerrainMesh.CreateVertices(
+                map.GetSector(position.X, position.Y), position.X, position.Y);
+            Check(vertices.Length == VertexRowSize * VertexRowSize, "Unexpected sector vertex count.");
+            for (int y = 0; y < TerrainSector.Size; y++)
             {
-                reachedEast = true;
-                Near(1, uv.X, "East map texture boundary");
-            }
-
-            if (position.Z == map.Height)
-            {
-                reachedSouth = true;
-                Near(1, uv.Y, "South map texture boundary");
+                for (int x = 0; x < TerrainSector.Size; x++)
+                {
+                    VertexPositionTexture corner = vertices[y * VertexRowSize + x];
+                    VertexPositionTexture opposite = vertices[(y + 1) * VertexRowSize + x + 1];
+                    Vector2 centerUv = (corner.TextureCoordinate + opposite.TextureCoordinate) * 0.5f;
+                    Check((int)(centerUv.X * TerrainSector.Size) == x &&
+                          (int)(centerUv.Y * TerrainSector.Size) == y,
+                        "Point sampling must select the texel belonging to the cell.");
+                    Near(position.X * TerrainSector.Size + x, corner.Position.X, "Global cell X");
+                    Near(position.Y * TerrainSector.Size + y, corner.Position.Z, "Global cell Z");
+                    Near(1, opposite.Position.X - corner.Position.X, "Full voxel width");
+                    Near(1, opposite.Position.Z - corner.Position.Z, "Full voxel length");
+                }
             }
         }
-
-        Check(reachedEast && reachedSouth, "The partial sector must reach both map boundaries.");
     }
 
     private static void TriangleIndices()
     {
-        var map = new TerrainMap(128, 128, 1234);
-        VertexPositionTexture[] vertices = TerrainMesh.CreateVertices(map, 0, 0);
+        var map = new TerrainMap(1234);
+        VertexPositionTexture[] vertices = TerrainMesh.CreateVertices(map.GetSector(0, 0), 0, 0);
         ushort[] indices = TerrainMesh.CreateIndices();
         var cellTriangles = new int[TerrainSector.Size * TerrainSector.Size];
         Check(indices.Length == cellTriangles.Length * 6, "Each full cell requires two triangles.");
@@ -157,10 +190,9 @@ internal static class TerrainViewTests
         return viewport.Project(point, viewProjection, Matrix.Identity, Matrix.Identity);
     }
 
-    private static void EqualVertex(VertexPositionTexture expected, VertexPositionTexture actual, string context)
+    private static void EqualPosition(VertexPositionTexture expected, VertexPositionTexture actual, string context)
     {
-        Check(expected.Position == actual.Position && expected.TextureCoordinate == actual.TextureCoordinate,
-            $"{context} has a seam in geometry or texture coordinates.");
+        Check(expected.Position == actual.Position, $"{context} has a seam in geometry.");
     }
 
     private static void Near(float expected, float actual, string context)
