@@ -43,8 +43,7 @@ internal sealed class TerrainMap
     /// <summary>Completes missing sectors in the rectangle before returning to the renderer.</summary>
     public void PrepareSectors(Rectangle sectorBounds)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Width);
-        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Height);
+        AssertSectorBounds(sectorBounds);
 
         var missing = new List<Point>();
         for (int y = sectorBounds.Top; y < sectorBounds.Bottom; y++)
@@ -87,8 +86,7 @@ internal sealed class TerrainMap
     /// <summary>Keeps only sectors inside the rectangle; right and bottom are exclusive.</summary>
     public void RetainSectors(Rectangle sectorBounds)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Width);
-        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Height);
+        AssertSectorBounds(sectorBounds);
 
         _sectorsToRemove.Clear();
         foreach (Point position in _sectors.Keys)
@@ -110,5 +108,11 @@ internal sealed class TerrainMap
         int sector = Math.DivRem(worldCoordinate, TerrainSector.Size, out int remainder);
         // Integer division truncates toward zero; sector -1 owns voxels -64 through -1.
         return remainder < 0 ? sector - 1 : sector;
+    }
+
+    private static void AssertSectorBounds(Rectangle sectorBounds)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Width);
+        ArgumentOutOfRangeException.ThrowIfNegative(sectorBounds.Height);
     }
 }
