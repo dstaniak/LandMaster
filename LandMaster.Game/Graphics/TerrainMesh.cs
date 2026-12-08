@@ -49,12 +49,13 @@ internal sealed class TerrainMesh : IDisposable
         }
     }
 
-    public void Draw(IndexBuffer indices, Effect effect)
+    public void Draw(IndexBuffer indices, Effect effect, Texture2D moisture)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         _graphicsDevice.Indices = indices;
         _graphicsDevice.SetVertexBuffer(_vertexBuffer);
         effect.Parameters["DataTexture"].SetValue(_dataTexture);
+        effect.Parameters["MoistureTexture"].SetValue(moisture);
 
         foreach (EffectPass pass in effect.CurrentTechnique.Passes)
         {

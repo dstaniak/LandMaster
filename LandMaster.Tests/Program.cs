@@ -3,13 +3,14 @@ using System.Linq;
 using LandMaster.Terrain;
 using LandMaster.Tests;
 
-// GPU-free regression checks; a failed check returns a nonzero exit code.
+// GPU-free by default; --gpu adds checks against the compiled simulation effect.
 var tests = new (string Name, Action Run)[]
 {
     ("A seed reproduces the same terrain data", ReproducibleTerrain),
     ("Different seeds change the terrain", DifferentSeeds),
     ("Heights stay normalized and vary along both axes", HeightRangeAndVariation),
     ("Each subsoil has dry ground and puddles with every moisture level", SubsoilAndMoisture),
+    ("Downhill masks use strict unquantized heights across sector boundaries", DownhillMasks),
     ("Sectors preserve global coordinates at every edge", SectorCoordinates),
     ("World samples resolve across positive and negative sector edges", WorldCoordinates),
     ("Sector indices outside the shared border are rejected", InvalidCoordinates)
@@ -32,6 +33,11 @@ foreach (var test in tests)
 }
 
 Console.WriteLine($"{tests.Length - failures}/{tests.Length} passed.");
+if (args.Contains("--gpu", StringComparer.Ordinal))
+{
+    failures += MoistureSimulationTests.RunCases();
+}
+
 return failures == 0 ? 0 : 1;
 
 static void ReproducibleTerrain()
@@ -194,6 +200,45 @@ static void SubsoilAndMoisture()
     }
 }
 
+static void DownhillMasks()
+{
+    var generator = new TerrainGenerator(42);
+    var directions = new (int X, int Y)[]
+    {
+        (-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)
+    };
+    bool foundSubpixelSlope = false;
+    foreach (var position in new[] { (X: -3, Y: -3), (X: 0, Y: 0), (X: 2, Y: -1) })
+    {
+        var sector = new TerrainSector(position.X, position.Y, generator);
+        for (int y = 0; y < TerrainSector.Size; y++)
+        {
+            for (int x = 0; x < TerrainSector.Size; x++)
+            {
+                int worldX = position.X * TerrainSector.Size + x;
+                int worldY = position.Y * TerrainSector.Size + y;
+                float height = generator.GetHeight(worldX, worldY);
+                byte expected = 0;
+                for (int direction = 0; direction < directions.Length; direction++)
+                {
+                    var offset = directions[direction];
+                    float neighbor = generator.GetHeight(worldX + offset.X, worldY + offset.Y);
+                    if (neighbor < height)
+                    {
+                        expected |= (byte)(1 << direction);
+                        foundSubpixelSlope |= MathF.Round(neighbor * 255f) == MathF.Round(height * 255f);
+                    }
+                }
+
+                Check(sector.GetDownhillMask(x, y) == expected,
+                    $"Downhill directions differ from float heights at ({worldX}, {worldY}).");
+            }
+        }
+    }
+
+    Check(foundSubpixelSlope, "The fixture must cover slopes lost by height texture quantization.");
+}
+
 static void SectorCoordinates()
 {
     var generator = new TerrainGenerator(1234);
@@ -240,6 +285,10 @@ static void InvalidCoordinates()
     Reject(() => sector.GetTile(0, -1));
     Reject(() => sector.GetTile(TerrainSector.Size + 1, 0));
     Reject(() => sector.GetTile(0, TerrainSector.Size + 1));
+    Reject(() => sector.GetDownhillMask(-1, 0));
+    Reject(() => sector.GetDownhillMask(0, -1));
+    Reject(() => sector.GetDownhillMask(TerrainSector.Size, 0));
+    Reject(() => sector.GetDownhillMask(0, TerrainSector.Size));
 }
 
 static void Equal(float expected, float actual, int x, int y)

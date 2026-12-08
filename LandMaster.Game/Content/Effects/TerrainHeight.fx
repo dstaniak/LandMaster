@@ -10,10 +10,21 @@
 float4x4 ViewProjection;
 float SectorSize;
 Texture2D DataTexture;
+Texture2D MoistureTexture;
 
 sampler2D DataSampler : register(s0) = sampler_state
 {
     Texture = <DataTexture>;
+    MinFilter = Point;
+    MagFilter = Point;
+    MipFilter = Point;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+sampler2D MoistureSampler : register(s1) = sampler_state
+{
+    Texture = <MoistureTexture>;
     MinFilter = Point;
     MagFilter = Point;
     MipFilter = Point;
@@ -65,16 +76,32 @@ float GetMoistureThreshold(float2 bayerIndex)
     return (rank + 0.5) / 64.0;
 }
 
+float GetGridCoverage(float2 voxelPosition, float2 voxelUV)
+{
+    // Measure pixel size before frac wraps the coordinates at a voxel edge.
+    float2 dx = ddx(voxelPosition);
+    float2 dy = ddy(voxelPosition);
+    float2 voxelsPerPixel = max(sqrt(dx * dx + dy * dy), 0.00001);
+    float2 edgeDistance = min(voxelUV, 1.0 - voxelUV);
+    float2 coverage = saturate(1.0 - edgeDistance / voxelsPerPixel);
+    // Fade each axis as parallel lines go from eight to three pixels apart.
+    coverage *= 1.0 - smoothstep(1.0 / 8.0, 1.0 / 3.0, voxelsPerPixel);
+    return max(coverage.x, coverage.y);
+}
+
 float4 MainPS(VertexShaderOutput input) : COLOR
 {
     // R is normalized height; G/B/A store moisture, subsoil and flora IDs / 255.
     float4 data = tex2D(DataSampler, input.TextureCoordinates);
     float kind = floor(data.b * 255.0 + 0.5);
-    float moisture = floor(data.g * 255.0 + 0.5) / 7.0;
+    float level = tex2D(MoistureSampler, input.TextureCoordinates).g;
+    float moisture = floor(level * 255.0 + 0.5) / 7.0;
     // Each voxel has one moisture value and its own complete 8x8 pattern.
-    float2 voxelUV = frac(input.TextureCoordinates * SectorSize);
+    float2 voxelPosition = input.TextureCoordinates * SectorSize;
+    float2 voxelUV = frac(voxelPosition);
     float2 bayerIndex = floor(voxelUV * 8.0);
     float3 groundColor = GetSubsoilColor(kind);
+    groundColor *= 1.0 - 0.16 * GetGridCoverage(voxelPosition, voxelUV);
     float3 waterColor = float3(0.12, 0.42, 0.90);
     float waterOpacity = moisture >= GetMoistureThreshold(bayerIndex) ? 0.5 : 0.0;
     float3 color = lerp(groundColor, waterColor, waterOpacity);

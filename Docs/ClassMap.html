@@ -9,7 +9,7 @@
 </head>
 <body>
   <header>
-    <div class="heading"><h1>LandMaster <span style="color:var(--muted);font-weight:400">/ mapa klas</span></h1><span class="snapshot">Stan kodu: 08.12.2026 · podłoże i wilgotność terenu</span></div>
+    <div class="heading"><h1>LandMaster <span style="color:var(--muted);font-weight:400">/ mapa klas</span></h1><span class="snapshot">Stan kodu: 08.12.2026 · symulacja wilgotności terenu</span></div>
     <p>Wybierz moduł, a potem klasę — zobaczysz jej rolę, zależności i miejsca użycia w kodzie.</p>
     <nav id="views" aria-label="Moduły aplikacji"></nav>
   </header>
@@ -55,16 +55,16 @@
       <li>Game.Run()<small>MonoGame inicjalizuje urządzenie graficzne i pętlę aplikacji.</small></li>
       <li>Core.Initialize()<small>Powstają usługi silnika. Dopiero potem gra tworzy scenę.</small></li>
       <li>ChangeScene(new GameScene())<small>Scena oczekuje na przejście w następnym Core.Update().</small></li>
-      <li>Scene.Initialize() → LoadContent()<small>Utworzenie mapy, kamery i renderera; sektory widoku powstają podczas pierwszego Draw().</small></li>
+      <li>Scene.Initialize() → LoadContent()<small>Utworzenie mapy, kamery i renderera; sektory powstają przy pierwszym przygotowaniu widoku do rysowania lub symulacji.</small></li>
     </ol>
     <p><code>using var game</code> obejmuje całe <code>Run()</code>. Escape lub zamknięcie okna kończy pracę gry i prowadzi do zwolnienia zasobów.</p>
   </template>
   <template id="operation-scene">
     <p><strong>GameScene łączy dane, sterowanie, rysowanie i cykl życia zasobów.</strong> Scena ustala jedno ziarno świata, a renderer dobiera sektory do aktualnego widoku.</p>
     <ol class="operation-flow" aria-label="Cykl życia sceny">
-      <li>LoadContent()<small>Losowanie ziarna, pobranie wysokości w punkcie (96, 96), utworzenie kamery, efektu i renderera.</small></li>
+      <li>LoadContent()<small>Losowanie ziarna, pobranie wysokości w punkcie (96, 96), utworzenie kamery, efektu wizualizacji, efektu symulacji i renderera.</small></li>
       <li>Wejście kamery<small>CameraController korzysta z kamery renderera. MacTrackpadInput obserwuje okno gry.</small></li>
-      <li>Update()<small>Scena odczytuje klawiaturę, mysz i gesty oraz uwzględnia przejęcie wejścia przez debug UI.</small></li>
+      <li>Update()<small>Scena odczytuje sterowanie i uwzględnia debug UI, po czym przekazuje ElapsedGameTime do renderera. Co pełną sekundę renderer aktualizuje widok i wykonuje krok wilgotności.</small></li>
       <li>Draw()<small>Czyszczenie koloru do #303030 i głębokości do 1, potem uzupełnienie sektorów widoku i rysowanie terenu.</small></li>
       <li>Utrata fokusu<small>Reset ciągłości przeciągania oraz odrzucenie oczekujących gestów.</small></li>
       <li>UnloadContent()<small>Odpięcie zdarzenia, zwolnienie monitora gestów i renderera, następnie zasobów sceny.</small></li>
@@ -72,20 +72,20 @@
     <p>Core odczytuje wejście przed aktualizacją aktywnej sceny. Na macOS scena używa dokładnych delt AppKit i pomija scroll MouseState, aby nie zastosować tego samego gestu dwukrotnie. Poza macOS pozostaje ścieżka klawiatury i myszy.</p>
   </template>
   <template id="operation-map">
-    <p><strong>TerrainMap tworzy sektory na żądanie i przechowuje tylko bieżący obszar.</strong> Woksel jest wpisem tablicy, a nie osobnym obiektem zarządzanym.</p>
+    <p><strong>TerrainMap tworzy początkowe dane sektorów na żądanie i przechowuje bieżący obszar.</strong> Woksel jest wpisem tablicy, a nie osobnym obiektem zarządzanym.</p>
     <div class="operation-table" tabindex="0" role="region" aria-label="Rozmiary danych terenu"><table>
       <thead><tr><th scope="col">Dane</th><th scope="col">Wartość</th></tr></thead><tbody>
         <tr><th scope="row">Obszar świata</th><td>Sektory o dodatnich i ujemnych współrzędnych; kamera może opuścić początkowe 3 × 3 sektory.</td></tr>
         <tr><th scope="row">Sektor</th><td>64 × 64 komórki i 65 × 65 próbek danych, razem ze wspólnymi brzegami.</td></tr>
         <tr><th scope="row">Wysokość</th><td>float w zakresie [0, 1], przechowywany w osobnej tablicy sektora.</td></tr>
-        <tr><th scope="row">Pozostałe dane</th><td>SubsoilKind: Sand, Clay, Soil; Moisture: osiem poziomów Dry–Full; FloraKind zachowane w danych.</td></tr>
-        <tr><th scope="row">Pamięć</th><td>Słownik sektorów aktualnego widoku z marginesem; odległe dane są usuwane.</td></tr>
+        <tr><th scope="row">Pozostałe dane</th><td>SubsoilKind: Sand, Clay, Soil; początkowa Moisture: osiem poziomów Dry–Full; FloraKind zachowane w danych.</td></tr>
+        <tr><th scope="row">Pamięć</th><td>Słownik danych początkowych aktualnego widoku z marginesem; zmieniona wilgotność nieaktywnych sektorów pozostaje w osobnych migawkach RAM.</td></tr>
       </tbody></table></div>
     <p>Konstruktor zachowuje jeden TerrainGenerator. GetSector zwraca istniejący sektor lub wypełnia nowy próbkami we współrzędnych świata. GetHeight dzieli współrzędne z zaokrągleniem w dół: woksel −1 należy do sektora −1 i lokalnego indeksu 63.</p>
-    <p>Renderer wywołuje RetainSectors po zmianie obszaru, a następnie PrepareSectors. Cztery lub więcej brakujących sektorów oblicza dane równolegle ze wspólnego, niezmiennego generatora. Słownik jest aktualizowany przez wątek gry dopiero po zakończeniu całej partii; mniejsze partie powstają bezpośrednio na tym wątku. Zachowane ziarno odtwarza identyczny teren po powrocie, bez przechowywania całej przebytej mapy. Każda tekstura sektora ma jeden teksel na woksel.</p>
+    <p>Renderer wywołuje RetainSectors po zmianie obszaru, a następnie PrepareSectors. Cztery lub więcej brakujących sektorów oblicza dane równolegle ze wspólnego, niezmiennego generatora. Słownik jest aktualizowany przez wątek gry dopiero po zakończeniu całej partii; mniejsze partie powstają bezpośrednio na tym wątku. Zachowane ziarno odtwarza identyczne dane początkowe. Przy powrocie renderer odtwarza również wilgotność zapisaną przy opuszczaniu aktywnego obszaru. Dane CPU nie są aktualizowane po każdym kroku GPU. Każda tekstura sektora ma jeden teksel na woksel.</p>
   </template>
   <template id="operation-generator">
-    <p><strong>TerrainGenerator odtwarza wysokość, podłoże i wilgotność z ziarna oraz współrzędnych globalnych.</strong> GenerateTiles synchronicznie dostarcza dane sektora wraz ze wspólnym brzegiem, a GetHeight zachowuje dotychczasowe wysokości.</p>
+    <p><strong>TerrainGenerator odtwarza wysokość, podłoże i początkową wilgotność z ziarna oraz współrzędnych globalnych.</strong> GenerateTiles synchronicznie dostarcza dane sektora wraz ze wspólnym brzegiem, a GetHeight zachowuje dotychczasowe wysokości.</p>
     <ol class="operation-flow" aria-label="Wyznaczanie danych terenu">
       <li>Losowanie parametrów<small>Sześć niezmiennych rekordów Octave: osie, częstotliwości, fazy i amplituda.</small></li>
       <li>Próbka obu osi świata<small>Iloczyn dwóch obróconych sinusów tworzy wzniesienia i niecki.</small></li>
@@ -93,21 +93,58 @@
       <li>Wspólna normalizacja<small>Zakres [0, 1] wynika z sumy amplitud, bez osobnego dopasowania sektorów.</small></li>
       <li>Strefy podłoża<small>Pasy szerokości 64 komórek mają równy udział Sand, Clay i Soil. Ziarno losuje kolejność rodzajów.</small></li>
       <li>Kałuże<small>Każdy obszar 192 × 192 ma po dwie kałuże dla każdego podłoża. Losowi kandydaci o niższej i wyższej wysokości wyznaczają środki; promienie wynoszą 12–20 komórek.</small></li>
-      <li>Moisture i FloraKind<small>Wilgotność 0–7 rośnie ku środkowi kałuży, a poza nią wynosi Dry. FloraKind pozostaje None.</small></li>
+      <li>Moisture i FloraKind<small>Początkowa wilgotność 0–7 rośnie ku środkowi kałuży, a poza nią wynosi Dry. Późniejsze kroki symulacji przesuwają wodę; FloraKind pozostaje None.</small></li>
     </ol>
     <p>Pierwsza długość fali wysokości wynosi około 128 wokseli, czyli dwa sektory, z losową zmianą ±15% na każdej osi. Strefy podłoża powtarzają się co 192 komórki; kałuże są losowane osobno z ziarna i współrzędnych obszaru. Lokalny cache obszarów podczas GenerateTiles nie zmienia współdzielonego generatora. Sąsiednie sektory otrzymują zgodne dane także po równoległym utworzeniu, usunięciu i odtworzeniu.</p>
   </template>
   <template id="operation-renderer">
-    <p><strong>TerrainRenderer utrzymuje zasoby GPU sektorów otaczających kamerę.</strong> Posiada wspólny bufor indeksów, kolekcję siatek i rasterizer; efekt pożycza od sceny.</p>
+    <p><strong>TerrainRenderer utrzymuje zasoby GPU sektorów otaczających kamerę.</strong> Posiada wspólny bufor indeksów, kolekcję siatek, stan wilgotności sektorów, symulację i rasterizer; oba efekty pożycza od sceny.</p>
     <ol class="operation-flow" aria-label="Rysowanie klatki">
       <li>Viewport i Revision<small>Zmiana okna lub kamery wyznacza prostokąt sektorów i aktualizuje ViewProjection.</small></li>
-      <li>UpdateSectors()<small>Jeśli prostokąt się zmienił, renderer usuwa odległe siatki i dane CPU.</small></li>
-      <li>Brakujące sektory<small>PrepareSectors oblicza brakujące dane terenu, większe partie równolegle. Po zakończeniu wątek gry tworzy tekstury i bufory nowych sektorów.</small></li>
+      <li>UpdateSectors()<small>Jeśli prostokąt się zmienił, renderer zapisuje zmienioną wilgotność odległych sektorów w RAM, a następnie zwalnia ich zasoby GPU i dane początkowe CPU.</small></li>
+      <li>Brakujące sektory<small>PrepareSectors oblicza brakujące dane terenu, większe partie równolegle. Po zakończeniu wątek gry tworzy tekstury i bufory nowych sektorów oraz odtwarza zapisany stan wilgotności.</small></li>
+      <li>Update(elapsed)<small>Akumulator czasu wywołuje krok wilgotności za każdą pełną sekundę. Przed krokiem PrepareView synchronizuje aktywne sektory; Draw odczytuje gotowy wynik.</small></li>
       <li>Stany rysowania<small>Opaque, test głębokości, brak odrzucania ścian i MSAA.</small></li>
-      <li>TerrainMesh.Draw()<small>Każdy sektor wiąże swoją teksturę; PointClamp i wspólne indeksy dają jeden draw call na sektor.</small></li>
+      <li>TerrainMesh.Draw()<small>Każdy sektor wiąże teksturę danych oraz bieżącą wilgotność. PointClamp i wspólne indeksy dają jeden draw call wizualizacji na sektor.</small></li>
       <li>Opcjonalna warstwa debug<small>Core może narysować ją po całej scenie.</small></li>
     </ol>
-    <p>Istniejące sektory są wykorzystywane ponownie, a nie przebudowywane przy każdej zmianie kamery. Liczba zasobów zależy od widoku i marginesu, nie od przebytej drogi. Zwolnienie renderera usuwa wszystkie siatki, wspólne indeksy i rasterizer; efekt zwalnia ContentManager sceny.</p>
+    <p>Istniejące sektory są wykorzystywane ponownie, a nie przebudowywane przy każdej zmianie kamery. Aktywne zasoby GPU zależą od widoku i marginesu. Migawki wilgotności w RAM zależą od odwiedzonych sektorów ze zmianami; poza aktywnym obszarem symulacja jest wstrzymana. Zwolnienie renderera usuwa siatki, stan wilgotności, zasoby symulacji, wspólne indeksy i rasterizer; efekty zwalnia ContentManager sceny.</p>
+  </template>
+  <template id="operation-simulation">
+    <p><strong>MoistureSimulation przesuwa wilgotność na GPU w osobnym kroku, niezależnym od wizualizacji.</strong> Poziomy pozostają całkowite w zakresie 0–7. Przepływ zachowuje ilość wody, a mokre na początku kroku komórki bez udanego odpływu tracą po jednej jednostce do gruntu.</p>
+    <ol class="operation-flow" aria-label="Krok symulacji wilgotności">
+      <li>Podział na bloki<small>Bloki obejmują do 8 × 8 sektorów, ze siatką zakotwiczoną w najmniejszych aktywnych X/Y. Każdy zachowuje ciasny prostokąt swoich aktywnych sektorów.</small></li>
+      <li>Stan początku kroku<small>Wszystkie bloki kopiują stan wejściowy z marginesem ośmiu komórek przed publikacją jakiegokolwiek wyniku. Nieaktywne sektory i luki mają zerowy budżet oraz pojemność.</small></li>
+      <li>Obszar roboczy<small>Obliczenia przełączają się między migawką GPU danego bloku i jednym współdzielonym buforem roboczym. Bufor rośnie do największego dotychczasowego bloku z marginesem, maksymalnie 528 × 528.</small></li>
+      <li>Osiem kierunków<small>Kolejność NW, N, NE, W, E, SW, S, SE. Każdy przebieg oferuje jedną jednostkę niższemu sąsiadowi, jeśli nadawca ma budżet, a odbiorca pojemność.</small></li>
+      <li>Budżety początku kroku<small>Można wysłać tylko początkową wodę i przyjąć tylko początkowe wolne miejsce. Odebrana woda czeka do kolejnego kroku, a oddana nie zwiększa bieżącej pojemności.</small></li>
+      <li>Wsiąkanie<small>Po ośmiu kierunkach mokry na starcie woksel, który nic nie oddał, traci dokładnie jedną jednostkę. Udany odpływ choć jednej jednostki wyłącza ten ubytek; początkowo Dry przyjmujący wodę nie traci jej w tym kroku.</small></li>
+      <li>Publikacja bloku<small>Po ośmiu przebiegach wnętrza 64 × 64 trafiają bezpośrednio do tekstur sektorów. Inne bloki nadal liczą z własnych migawek początku kroku, więc kolejność nie zmienia wyniku.</small></li>
+      <li>Następny krok<small>Reset po wsiąkaniu ustawia nowy budżet na końcową wilgotność i pojemność na 7 minus wilgotność. Ta tekstura jest również odczytywana przez wizualizację.</small></li>
+    </ol>
+    <p>Maska kierunków spływu powstaje raz w TerrainSector z porównania pełnych wysokości float ośmiu sąsiadów, przed kwantyzacją do bajtu. Równa wysokość nie dopuszcza przepływu. Pełni sąsiedzi, zamknięta granica lub przegrana konkurencja o pojemność mogą zablokować wszystkie odpływy i spowodować wsiąkanie. Margines roboczy pozwala rozstrzygnąć wszystkie osiem przebiegów także przez granice sektorów i po przekątnej.</p>
+  </template>
+  <template id="operation-sectorMoisture">
+    <p><strong>SectorMoisture posiada aktywne tekstury wilgotności oraz migawki nieaktywnych sektorów w RAM.</strong> Nie zapisuje stanu na dysk i nie aktualizuje początkowych kafli CPU po każdym kroku.</p>
+    <ol class="operation-flow" aria-label="Cykl życia wilgotności sektora">
+      <li>Activate()<small>Tworzy render target 64 × 64 z maski spływu i zapisanej wilgotności; przy pierwszej wizycie używa wartości generatora.</small></li>
+      <li>Step()<small>Przekazuje aktywne tekstury do MoistureSimulation i oznacza sektory jako uczestniczące w symulacji.</small></li>
+      <li>Deactivate()<small>Odczytuje GPU tylko przy usuwaniu sektora po wykonanym kroku. Porównuje wilgotność z danymi początkowymi i zachowuje jedynie zmienione poziomy.</small></li>
+      <li>Powrót<small>Odtwarza ostatnio zapisane poziomy. Nieaktywny sektor nie nadrabia kroków za czas nieobecności.</small></li>
+      <li>Dispose()<small>Zwalnia render targety i migawki. Stan zmienionej wilgotności trwa tylko w bieżącej sesji.</small></li>
+    </ol>
+    <p>Aktywna pamięć GPU zależy od obszaru widoku. Każda zachowana migawka zawiera 4096 bajtów poziomów wilgotności, więc RAM zależy również od odwiedzonych sektorów ze zmianami.</p>
+  </template>
+  <template id="operation-moistureShader">
+    <p><strong>MoistureFlow.fx oblicza przepływ zamiast koloru wyświetlanego terenu.</strong> PointClamp i dokładne kanały bajtowe zachowują całkowite poziomy i maskę kierunków.</p>
+    <div class="operation-table" tabindex="0" role="region" aria-label="Kanały stanu symulacji"><table>
+      <thead><tr><th scope="col">Kanał</th><th scope="col">Znaczenie</th></tr></thead><tbody>
+        <tr><th scope="row">R</th><td>Osiem bitów maski niższych sąsiadów, w kolejności NW, N, NE, W, E, SW, S, SE.</td></tr>
+        <tr><th scope="row">G</th><td>Bieżący poziom wilgotności 0–7.</td></tr>
+        <tr><th scope="row">B</th><td>Pozostała ilość początkowej wody, którą można oddać w tym kroku.</td></tr>
+        <tr><th scope="row">A</th><td>Pozostała początkowa pojemność przyjmowania wody.</td></tr>
+      </tbody></table></div>
+    <p>Technika Flow rozstrzyga pojedynczy kierunek przepływu. Technika Reset zachowuje maskę, odejmuje jedną jednostkę mokremu na początku kroku wokselowi bez udanego odpływu, a następnie ustawia B = G oraz A = 7 − G z końcowej wilgotności. Woda odebrana przez początkowo Dry nie wsiąka w tym samym kroku. StateExtent odcina nieużywaną część bufora roboczego większego niż bieżący blok. To kanały danych; nie oznaczają koloru ani przezroczystości terenu.</p>
   </template>
   <template id="operation-camera">
     <p><strong>TerrainCamera utrzymuje rzut ortograficzny i nachylenie 45°.</strong> Początkowy azymut wynosi 45°, a skala 10 px na jednostkę świata.</p>
@@ -127,10 +164,10 @@
       <li>Siatka sektora<small>65 × 65 wierzchołków obejmuje 64 × 64 komórki.</small></li>
       <li>Wysokość geometryczna<small>Y = wysokość float × 32; X/Z są współrzędnymi świata, także ujemnymi.</small></li>
       <li>Wspólne krawędzie<small>Sąsiedzi próbkują te same globalne punkty, więc ich pozycje na styku są identyczne.</small></li>
-      <li>CreateDataPixels()<small>Tekstura 64 × 64 pakuje R = zaokrąglona wysokość × 255, G = Moisture (0–7), B = SubsoilKind (0–2), A = FloraKind.</small></li>
+      <li>CreateDataPixels()<small>Tekstura 64 × 64 pakuje R = zaokrąglona wysokość × 255, G = początkowa Moisture (0–7), B = SubsoilKind (0–2), A = FloraKind.</small></li>
       <li>Próbkowanie<small>Lokalne UV od 0 do 1 wybierają jeden teksel na woksel. PointClamp i brak mipmap zachowują ostre komórki.</small></li>
       <li>Bufory GPU<small>Własny statyczny bufor wierzchołków; wspólne indeksy 16-bitowe należą do renderera.</small></li>
-      <li>Rysowanie i zwalnianie<small>Draw ustawia DataTexture i SectorSize w efekcie. Dispose zwalnia tylko zasoby danego sektora.</small></li>
+      <li>Rysowanie i zwalnianie<small>Draw ustawia DataTexture oraz MoistureTexture, a renderer ustala SectorSize. Dispose zwalnia tylko zasoby danego sektora.</small></li>
     </ol>
     <p>Dane są wysyłane podczas konstrukcji, gdy sektor trafia do obszaru widoku. Błąd tworzenia lub wysyłania zwalnia już przejęte zasoby. Draw() nie tworzy siatek ani nie wysyła ich ponownie.</p>
   </template>
@@ -138,28 +175,32 @@
     <p><strong>TerrainHeight.fx przedstawia podłoże kolorem, wysokość jasnością, a wilgotność niebieskimi pikselami wewnątrz każdego woksela.</strong> Efekt jest kompilowany przez MGCB dla DesktopGL i ładowany przez scenę.</p>
     <ol class="operation-flow" aria-label="Etapy shadera">
       <li>MainVS<small>Mnoży pozycję przez ViewProjection i przekazuje UV.</small></li>
-      <li>Odczyt danych<small>PointClamp pobiera DataTexture: R to wysokość, G to poziom wilgotności, B to rodzaj podłoża. Kanał A z FloraKind jest ignorowany.</small></li>
+      <li>Odczyt danych<small>PointClamp pobiera z DataTexture wysokość R i rodzaj podłoża B. Bieżąca wilgotność pochodzi z osobnej tekstury stanu GPU; kanał A z FloraKind jest ignorowany.</small></li>
       <li>Paleta podłoża<small>Sand jest żółtopomarańczowy, Clay brązowy, Soil ciemnoszary z bazową jasnością 15%. Wysokość zwiększa jasność koloru.</small></li>
       <li>Wilgotność<small>Pełny wzór Bayera 8 × 8 powtarza się wewnątrz każdego woksela według jego lokalnych UV. Poziom 0–7 wyznacza liczbę wilgotnych próbek, od 0 dla Dry do 64 dla Full. Każda miesza niebieski z bazowym kolorem lokalnego podłoża po 50%, a dopiero potem wysokość reguluje jasność.</small></li>
+      <li>Granice wokseli<small>Na krawędzi woksela shader przyciemnia kolor lokalnego podłoża maksymalnie o 16%, zanim doda niebieskie piksele wilgotności. Linie mają szerokość około jednego piksela ekranu i bledną przy oddalaniu. Wzór Bayera pozostaje ostry wewnątrz woksela.</small></li>
       <li>Wyjście RGB8<small>Zaokrąglenie do dokładnych poziomów koloru, alfa = 1.</small></li>
     </ol>
     <p>Wzór Bayera używa lokalnych UV wewnątrz woksela, więc przesuwa się i obraca razem z mapą. Każdy woksel zawiera cały wzór 8 × 8, również na granicach sektorów. PointClamp, brak mipmap i wyłączony multisampling zachowują ostre przejścia koloru. Początkowy rzut płaskiego woksela ma około 14 × 10 pikseli. Przy oddaleniu część punktów wzoru staje się mniejsza niż piksel ekranu. Końcowe kolory są zaokrąglane do RGB8; alfa wynosi 1 niezależnie od FloraKind.</p>
   </template>
   <template id="operation-tests">
-    <p><strong>LandMaster.Tests uruchamia 26 przypadków regresji bez tworzenia urządzenia GPU.</strong> Niezaliczenie przypadku daje niezerowy kod zakończenia procesu.</p>
+    <p><strong>LandMaster.Tests uruchamia 27 przypadków regresji bez tworzenia urządzenia GPU.</strong> Niezaliczenie przypadku daje niezerowy kod zakończenia procesu.</p>
     <pre><code>dotnet build LandMaster.slnx
 dotnet build LandMaster.slnx -c Release
 dotnet run --project LandMaster.Tests</code></pre>
-    <h3>Generator i dane — 7 przypadków</h3>
-    <p>Powtarzalność pełnych danych i różnice między ziarnami, zachowanie zakresu i zmienności wysokości, równy udział podłoża i poziomy wilgotności. Globalne współrzędne i wspólne próbki brzegowe obejmują także ujemne pozycje i odrzucanie indeksów poza wspólnym brzegiem.</p>
+    <h3>Generator i dane — 8 przypadków</h3>
+    <p>Powtarzalność pełnych danych i różnice między ziarnami, zachowanie zakresu i zmienności wysokości, równy udział podłoża i poziomy wilgotności. Maska ośmiu sąsiadów używa ścisłego porównania pełnych wysokości float także na granicach, bez błędów kwantyzacji. Globalne współrzędne i wspólne próbki brzegowe obejmują także ujemne pozycje i odrzucanie indeksów poza wspólnym brzegiem.</p>
     <h3>Widok i siatki — 6 przypadków</h3>
     <p>Początkowe kąty 45°/45°, stała skala oraz cel na podanej wysokości. Testy sprawdzają zakres głębokości, wspólne krawędzie i narożniki, lokalne UV oraz indeksy i kierunek trójkątów. CreateDataPixels musi zachować surowe kanały RGBA, kwantyzację wysokości do najbliższego bajtu i kolor bez premultiplikacji przez FloraKind.</p>
     <h3>Wczytywanie sektorów — 5 przypadków</h3>
     <p>TerrainStreamingTests sprawdza tworzenie na żądanie i przygotowanie partii, ponowne użycie, usuwanie i identyczne pełne dane terenu po odtworzeniu. Długa trasa nie zwiększa liczby zachowanych sektorów. Promienie odtworzone z projekcji kontrolują obszar z marginesem i głębokość na obu skrajnych wysokościach, po obrocie, oddaleniu i zmianie proporcji okna.</p>
     <h3>Sterowanie — 8 przypadków</h3>
     <p>Przesuwanie w pikselach po obrocie i zoomie, ruch poza początkową mapę, zachowanie celu podczas orbitowania, granice zoomu, klawiatura, przyciski myszy, reset fokusu, przejęcie wejścia przez UI oraz delty gestów niezależne od czasu klatki.</p>
+    <h3>Symulacja GPU — 11 przypadków po dodaniu --gpu</h3>
+    <pre><code>dotnet run --project LandMaster.Tests -c Release -- --gpu</code></pre>
+    <p>Wymaga skompilowanego zasobu Effects/MoistureFlow.xnb w wyjściu projektu desktopowego; wybierany jest najnowszy plik z Debug lub Release. Małe okno Game tworzy rzeczywiste urządzenie GPU. Testy obejmują pojedyncze transfery, priorytet kierunków, pełnych odbiorców, suche komórki, konkurencję o pojemność, brak kaskady i stałe budżety początku kroku, osiem granic sektorów, krawędzie i narożniki bloków, niezależność od kolejności sektorów, zamknięty brzeg, kolejne kroki, wsiąkanie oraz usunięcie i odtworzenie wilgotności. Sprawdzają też sumę wody pomniejszoną o oczekiwane wsiąkanie, stałość maski R, zakres G oraz reset B = G, A = 7 − G.</p>
     <h3>Kontrola urządzenia i obrazu</h3>
-    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy gesty macOS, sterowanie w działającej grze, relief, szwy oraz wczytywanie terenu po długim przesunięciu, obrocie i oddaleniu. Powrót do wcześniejszego miejsca powinien pokazać te same wzgórza, podłoże i kałuże. Należy sprawdzić pełny wzór wilgotności 8 × 8 wewnątrz pojedynczego woksela, jego ostrość i stabilność przy ruchu kamery oraz ignorowanie FloraKind. Testy shaderów na GPU nie należą do tego zestawu.</p>
+    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy gesty macOS, sterowanie w działającej grze, relief, szwy oraz wczytywanie terenu po długim przesunięciu, obrocie i oddaleniu. Powrót do wcześniejszego miejsca powinien pokazać te same wzgórza i podłoże oraz wilgotność zapisaną przy opuszczaniu aktywnego obszaru. Należy sprawdzić pełny wzór wilgotności 8 × 8 wewnątrz pojedynczego woksela, jego ostrość i stabilność przy ruchu kamery, cienkie granice wokseli i ich blednięcie przy oddalaniu oraz ignorowanie FloraKind. Domyślny zestaw nie tworzy GPU; opcja --gpu uruchamia osobno jedenaście testów efektu symulacji. Wizualizację terenu nadal należy sprawdzić w grze.</p>
   </template>
   <template id="operation-controller">
     <p><strong>CameraController przekłada migawkę CameraInput na ruch kamery.</strong> Lewy przycisk i przeciąganie jednym palcem pozostają dla akcji gry.</p>
@@ -201,18 +242,18 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "scene", "GameScene", "startup", "Łączy dane terenu, kamerę i cykl życia sceny.",
-      "Losuje ziarno świata, próbkuje wysokość w punkcie (96, 96) i tworzy kamerę, renderer, kontroler oraz adapter gestów. W Update łączy klawiaturę, mysz i natywne gesty z uwzględnieniem debug UI. Draw czyści #303030 i głębokość, a renderer uzupełnia sektory. Utrata fokusu resetuje wejście; zamknięcie zwalnia monitor, renderer i zasoby sceny.",
+      "Losuje ziarno świata, próbkuje wysokość w punkcie (96, 96), ładuje efekty wizualizacji i symulacji oraz tworzy kamerę, renderer, kontroler i adapter gestów. Update obsługuje sterowanie, potem przekazuje ElapsedGameTime do renderera dla kroków wilgotności co sekundę. Draw czyści #303030 i głębokość, a renderer wyświetla bieżący stan. Utrata fokusu resetuje wejście; zamknięcie zwalnia monitor, renderer i zasoby sceny.",
       [{"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 13}], "class"
     ],
     [
       "map", "TerrainMap", "terrain", "Tworzy i przechowuje sektory aktualnego widoku.",
-      "Zachowuje wspólny generator i słownik sektorów. GetSector tworzy brakujący sektor, a PrepareSectors przygotowuje większe partie równolegle przed zmianą słownika na wątku gry. GetHeight obsługuje dodatnie i ujemne współrzędne globalne, a RetainSectors usuwa sektory poza wskazanym prostokątem. Ponowne wygenerowanie z tego samego ziarna daje identyczne wysokości, podłoże i wilgotność.",
+      "Zachowuje wspólny generator i słownik sektorów. GetSector tworzy brakujący sektor, a PrepareSectors przygotowuje większe partie równolegle przed zmianą słownika na wątku gry. GetHeight obsługuje dodatnie i ujemne współrzędne globalne, a RetainSectors usuwa sektory poza wskazanym prostokątem. Ponowne wygenerowanie z tego samego ziarna daje identyczne wysokości, podłoże i początkową wilgotność. Bieżącą wilgotność posiada osobny stan GPU i migawki nieaktywnych sektorów.",
       [{"path": "LandMaster.Game/Terrain/TerrainMap.cs", "line": 9}], "class"
     ],
     [
       "sector", "TerrainSector", "terrain", "Przechowuje dane komórek sektora i wspólnego brzegu.",
-      "Sektor obejmuje 64 × 64 komórki oraz prawy i dolny brzeg. Cztery tablice 65 × 65 przechowują wysokość [0, 1], Moisture, SubsoilKind i FloraKind. Konstruktor wywołuje GenerateTiles, a synchroniczny callback StoreTile zapisuje komponenty. GetHeight udostępnia wysokość geometrii, a GetTile zwraca komplet danych komórki. Globalne współrzędne zapewniają zgodne dane sąsiadów, także ładowanych w innym czasie. Sektor nie zachowuje generatora.",
-      [{"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 6}], "class"
+      "Sektor obejmuje 64 × 64 komórki oraz prawy i dolny brzeg. Cztery tablice 65 × 65 przechowują wysokość [0, 1], początkową Moisture, SubsoilKind i FloraKind. Konstruktor wywołuje GenerateTiles, a synchroniczny callback StoreTile zapisuje komponenty. Po wygenerowaniu danych porównuje pełne wysokości float i zapisuje osiem kierunków spływu na komórkę. GetHeight udostępnia wysokość geometrii, a GetTile zwraca komplet danych początkowych komórki. Globalne współrzędne zapewniają zgodne dane sąsiadów, także ładowanych w innym czasie. Sektor nie zachowuje generatora.",
+      [{"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 7}], "class"
     ],
     [
       "generator", "TerrainGenerator", "terrain", "Generuje wysokości, równe strefy podłoża i kałuże.",
@@ -221,8 +262,8 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "tile", "TerrainTile", "terrain", "Przenosi wysokość, podłoże, wilgotność i florę komórki.",
-      "Niezmienna struktura wartościowa zagnieżdżona w TerrainSector zawiera Height, Moisture, SubsoilKind i FloraKind. GenerateTiles przekazuje komplet danych do StoreTile. Sektor przechowuje komponenty w osobnych tablicach i składa TerrainTile w GetTile; CreateDataPixels pakuje je do kanałów tekstury. FloraKind pozostaje częścią danych, choć shader jej obecnie nie wyświetla.",
-      [{"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 44}], "struct"
+      "Niezmienna struktura wartościowa zagnieżdżona w TerrainSector zawiera Height, Moisture, SubsoilKind i FloraKind. GenerateTiles przekazuje komplet danych do StoreTile. Sektor przechowuje początkowe komponenty w osobnych tablicach i składa TerrainTile w GetTile; CreateDataPixels pakuje je do kanałów tekstury. FloraKind pozostaje częścią danych, choć shader jej obecnie nie wyświetla.",
+      [{"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 45}], "struct"
     ],
     [
       "puddle", "Puddle", "terrain", "Wyznacza wilgotność od środka do brzegu kałuży.",
@@ -236,8 +277,23 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "renderer", "TerrainRenderer", "graphics", "Uzupełnia i rysuje sektory wokół aktualnego widoku.",
-      "Przechowuje kamerę i mapę otrzymane od sceny, kolekcję siatek, wspólne indeksy i rasterizer. Zmiana viewportu lub Revision kamery aktualizuje projekcję i wymagany obszar. Tylko brakujące sektory otrzymują nowe zasoby GPU; odległe zasoby i dane CPU są zwalniane. Efekt pozostaje własnością sceny.",
+      "Przechowuje kamerę, mapę, siatki, wspólne indeksy, rasterizer, SectorMoisture i MoistureSimulation. Update akumuluje czas i wykonuje krok za każdą pełną sekundę, synchronizując widok przed obliczeniami. PrepareView reaguje na viewport i Revision kamery także w Draw. Przed usunięciem odległych zasobów zapisuje zmienioną wilgotność w RAM, a przy powrocie ją odtwarza. Draw przekazuje każdej siatce bieżącą teksturę wilgotności. Oba efekty należą do sceny.",
       [{"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 10}], "class"
+    ],
+    [
+      "simulation", "MoistureSimulation", "graphics", "Oblicza przepływ i wsiąkanie w aktywnych sektorach.",
+      "Step dzieli obszar na bloki do 8 × 8 sektorów, zakotwiczone w najmniejszych aktywnych X/Y. Najpierw tworzy wszystkie migawki GPU początku kroku z marginesem ośmiu komórek. Każdy blok wykonuje osiem przebiegów NW–SE, zamieniając migawkę i wspólny bufor roboczy do 528 × 528. Początkowa woda i pojemność ograniczają transfery. Po ośmiu kierunkach mokry na starcie woksel bez udanego odpływu traci jedną jednostkę do gruntu. Udany odpływ wyłącza dodatkowy ubytek, a początkowo Dry nie traci nowo przyjętej wody. Wynik bloku jest przycinany bezpośrednio do tekstur sektorów, a inne bloki nadal używają wcześniejszych migawek. Przepływ przekracza aktywne krawędzie i narożniki; luki i brakujący sąsiad są zamknięte. Klasa posiada migawki GPU, bufor roboczy i SpriteBatch; efekt oraz stany sektorów pożycza.",
+      [{"path": "LandMaster.Game/Graphics/MoistureSimulation.cs", "line": 13}], "class"
+    ],
+    [
+      "sectorMoisture", "SectorMoisture", "graphics", "Posiada stan GPU i zapisuje nieaktywną wilgotność w RAM.",
+      "Activate tworzy teksturę RGBA8 z maską spływu, bieżącą wilgotnością, budżetem oddawania i pojemnością. Pierwsza wizyta używa początkowych kafli, powrót używa zapisanych poziomów. Deactivate odczytuje GPU po wykonanym kroku i zachowuje migawkę tylko wtedy, gdy poziomy różnią się od generatora. Nieaktywny sektor nie symuluje ani nie nadrabia czasu. Migawki po 4096 bajtów są przechowywane do końca sesji; aktywne tekstury zależą od widoku. Dispose zwalnia obie postacie stanu.",
+      [{"path": "LandMaster.Game/Graphics/SectorMoisture.cs", "line": 10}], "class"
+    ],
+    [
+      "moistureShader", "MoistureFlow.fx", "assets", "Przelicza przepływ, wsiąkanie i budżety GPU.",
+      "Efekt pikselowy używa projekcji SpriteBatch. Flow obsługuje jeden kierunek: maska R dopuszcza niższego sąsiada, B ogranicza oddawanie do początkowej wody, a A przyjmowanie do początkowej pojemności. G przechowuje bieżącą wilgotność. StateExtent odcina nieużywaną część większego bufora roboczego. Transfer przenosi jedną jednostkę i zachowuje ilość wody. Reset odejmuje jedną jednostkę, jeśli woksel był mokry na początku kroku i nic nie oddał; nie usuwa nowej wody z początkowo Dry. Następnie ustawia B = G oraz A = 7 − G z końcowego poziomu. Kanały są danymi bajtowymi, kopiowanymi z Opaque i PointClamp, bez mipmap i MSAA.",
+      [{"path": "LandMaster.Game/Content/Effects/MoistureFlow.fx", "line": 62}], "shader"
     ],
     [
       "camera", "TerrainCamera", "graphics", "Steruje widokiem i wyznacza potrzebne sektory.",
@@ -246,17 +302,17 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "mesh", "TerrainMesh", "graphics", "Posiada geometrię i teksturę pojedynczego sektora.",
-      "Siatka ma 65 × 65 wierzchołków i teksturę danych 64 × 64. CreateDataPixels pakuje wysokość do R, Moisture do G, SubsoilKind do B i FloraKind do A, bez premultiplikacji. Globalne X/Z oraz Y w zakresie [0, 32] zapewniają ciągłość geometrii. Draw ustawia DataTexture i SectorSize; PointClamp wybiera jeden teksel na komórkę. Wspólne indeksy należą do renderera, efekt do sceny; Dispose zwalnia własne wierzchołki i teksturę.",
+      "Siatka ma 65 × 65 wierzchołków i teksturę danych 64 × 64. CreateDataPixels pakuje wysokość do R, początkową Moisture do G, SubsoilKind do B i FloraKind do A, bez premultiplikacji. Globalne X/Z oraz Y w zakresie [0, 32] zapewniają ciągłość geometrii. Draw ustawia DataTexture oraz pożyczoną MoistureTexture; renderer ustala SectorSize. PointClamp wybiera jeden teksel na komórkę. Wspólne indeksy należą do renderera, efekt do sceny; Dispose zwalnia własne wierzchołki i teksturę.",
       [{"path": "LandMaster.Game/Graphics/TerrainMesh.cs", "line": 12}], "class"
     ],
     [
-      "shader", "TerrainHeight.fx", "assets", "Wyświetla podłoże, jasność wysokości i wilgotność.",
-      "Shader wierzchołków stosuje ViewProjection. Shader pikseli odczytuje kanały DataTexture punktowo: podłoże wybiera żółtopomarańczowy Sand, brązowy Clay lub ciemnoszary Soil z bazową jasnością 15%, a wysokość zwiększa jasność. Pełny wzór Bayera 8 × 8 powtarza się w każdym wokselu według lokalnych UV. Moisture 0–7 steruje liczbą wilgotnych próbek, od 0 dla Dry do 64 dla Full. Wilgotna próbka miesza po 50% niebieskiego i bazowego koloru lokalnego podłoża, przed mnożnikiem jasności wynikającym z wysokości. Wzór pozostaje stabilny podczas ruchu kamery i na granicach sektorów. PointClamp i brak mipmap zachowują ostre przejścia, lecz po oddaleniu drobne szczegóły przestają być rozróżnialne. FloraKind jest ignorowane, wynik ma alfa = 1 i zaokrąglone RGB8.",
-      [{"path": "LandMaster.Game/Content/Effects/TerrainHeight.fx", "line": 88}], "shader"
+      "shader", "TerrainHeight.fx", "assets", "Wyświetla teren, wilgotność i granice wokseli.",
+      "Shader wierzchołków stosuje ViewProjection. Shader pikseli odczytuje kanały DataTexture i osobną bieżącą teksturę wilgotności punktowo: podłoże wybiera żółtopomarańczowy Sand, brązowy Clay lub ciemnoszary Soil z bazową jasnością 15%, a wysokość zwiększa jasność. Pełny wzór Bayera 8 × 8 powtarza się w każdym wokselu według lokalnych UV. Moisture 0–7 steruje liczbą wilgotnych próbek, od 0 dla Dry do 64 dla Full. Wilgotna próbka miesza po 50% niebieskiego i bazowego koloru lokalnego podłoża, przed mnożnikiem jasności wynikającym z wysokości. Wzór pozostaje stabilny podczas ruchu kamery i na granicach sektorów. PointClamp i brak mipmap zachowują ostre przejścia, lecz po oddaleniu drobne szczegóły przestają być rozróżnialne. Linie siatki mają odcień lokalnego podłoża przyciemniony maksymalnie o 16%. Mają około jednego piksela ekranu szerokości i bledną przy oddalaniu. Jest liczona w tym samym przebiegu bez dodatkowej geometrii, zachowując ostry Bayer we wnętrzu woksela. FloraKind jest ignorowane, wynik ma alfa = 1 i zaokrąglone RGB8.",
+      [{"path": "LandMaster.Game/Content/Effects/TerrainHeight.fx", "line": 115}], "shader"
     ],
     [
-      "content", "Budowanie efektu", "assets", "Kompiluje shader do zasobu XNB dla DesktopGL.",
-      "Projekt desktopowy uruchamia zadanie MonoGame Content Builder dla Content.mgcb. Manifest narzędzi przypina MGCB 3.8.5, a konfiguracja buduje TerrainHeight.fx dla profilu Reach. Na macOS/Linux kompilacja efektu wymaga konfiguracji Wine dla MGFXC.",
+      "content", "Budowanie efektów", "assets", "Kompiluje wizualizację i symulację do zasobów XNB.",
+      "Projekt desktopowy uruchamia zadanie MonoGame Content Builder dla Content.mgcb. Manifest narzędzi przypina MGCB 3.8.5, a konfiguracja buduje osobne efekty wizualizacji TerrainHeight.fx i symulacji MoistureFlow.fx dla profilu Reach. Na macOS/Linux kompilacja efektu wymaga konfiguracji Wine dla MGFXC.",
       [{"path": "LandMaster.Game/Content/Content.mgcb", "line": 3}, {"path": "LandMaster.Desktop/LandMaster.Desktop.csproj", "line": 10}, {"path": ".config/dotnet-tools.json", "line": 5}], "group"
     ],
     [
@@ -266,13 +322,18 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "sceneBase", "Scene", "engine", "Zarządza zasobami i cyklem życia pojedynczej sceny.",
-      "Baza z MonoGameLibrary tworzy osobny ContentManager i wywołuje LoadContent() podczas Initialize(). Dispose() uruchamia wirtualne UnloadContent(), a następnie zwalnia menedżer zasobów. Efekt terenu należy do zasobów GameScene, nie do renderera.",
+      "Baza z MonoGameLibrary tworzy osobny ContentManager i wywołuje LoadContent() podczas Initialize(). Dispose() uruchamia wirtualne UnloadContent(), a następnie zwalnia menedżer zasobów. Efekty wizualizacji i symulacji terenu należą do zasobów GameScene, nie do renderera.",
       [{"path": "MonoGameLibrary/Scenes/Scene.cs", "line": 7}], "class"
     ],
     [
-      "tests", "Program testów", "tests", "Uruchamia 26 przypadków regresji bez GPU.",
-      "Siedem przypadków obejmuje generator i dane, sześć TerrainViewTests geometrię oraz pakowanie tekstury, pięć TerrainStreamingTests wczytywanie oraz zasięg sektorów, a osiem CameraControlTests sterowanie. Błąd daje niezerowy kod procesu. Rzeczywiste gesty AppKit i shader wymagają osobnego sprawdzenia.",
+      "tests", "Program testów", "tests", "Uruchamia 27 przypadków regresji bez GPU.",
+      "Osiem przypadków obejmuje generator, dane i maski spływu, sześć TerrainViewTests geometrię oraz pakowanie tekstury, pięć TerrainStreamingTests wczytywanie oraz zasięg sektorów, a osiem CameraControlTests sterowanie. Opcja --gpu uruchamia dodatkowo jedenaście testów rzeczywistego efektu wilgotności. Błąd daje niezerowy kod procesu. Rzeczywiste gesty AppKit i shader wizualizacji wymagają osobnego sprawdzenia.",
       [{"path": "LandMaster.Tests/Program.cs", "line": 7}], "entry"
+    ],
+    [
+      "gpuTests", "MoistureSimulationTests", "tests", "Uruchamia 11 przypadków rzeczywistej symulacji GPU.",
+      "Opcja --gpu tworzy małe okno Game i ładuje najnowszy desktopowy MoistureFlow.xnb z Debug lub Release. Przypadki obejmują transfery, priorytet kierunków, pełnych odbiorców, suche komórki, konkurencję o pojemność, zakaz kaskady i stałe budżety początku kroku. Sprawdzają osiem granic sektorów, krawędzie i narożniki bloków, niezależność od kolejności sektorów, ujemne współrzędne, zamknięty brzeg, bilans przepływu i wsiąkania przez kolejne kroki oraz dwukrotne odtworzenie migawki po usunięciu. Każdy syntetyczny krok weryfikuje sumę wody z uwzględnieniem oczekiwanych ubytków, stałość R, zakres G i reset B/A. Niezaliczenie daje niezerowy kod procesu.",
+      [{"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 13}], "class"
     ],
     [
       "viewTests", "TerrainViewTests", "tests", "Sprawdza kamerę, siatki i pakowanie danych bez GPU.",
@@ -323,44 +384,58 @@ dotnet run --project LandMaster.Tests</code></pre>
     ["core", "sceneBase", "own", "zwalnia posiadaną aktywną scenę", {"path": "MonoGameLibrary/Core.cs", "line": 73, "excerpt": "s_activeScene?.Dispose();"}, "startup"],
     ["scene", "sceneBase", "inherit", "rozszerza cykl życia sceny", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 13, "excerpt": "internal sealed class GameScene : Scene"}, "startup"],
     ["scene", "map", "own", "tworzy mapę z nowym ziarnem", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 26, "excerpt": "var terrain = new TerrainMap(Random.Shared.Next());"}, "overview,startup,terrain,rendering"],
-    ["scene", "renderer", "own", "tworzy renderer i przejmuje jego cykl życia", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 32, "excerpt": "_terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect, camera);"}, "overview,startup,terrain,rendering,controls"],
+    ["scene", "renderer", "own", "tworzy renderer i przejmuje jego cykl życia", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 33, "excerpt": "_terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect, camera, moistureEffect);"}, "overview,startup,terrain,rendering,controls,simulation"],
     ["scene", "shader", "own", "ładuje efekt przez ContentManager sceny", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 31, "excerpt": "Effect effect = Content.Load<Effect>(\"Effects/TerrainHeight\");"}, "rendering"],
-    ["map", "sector", "own", "tworzy brakujący sektor i zachowuje go w słowniku", {"path": "LandMaster.Game/Terrain/TerrainMap.cs", "line": 27, "excerpt": "sector = new TerrainSector(sectorX, sectorY, _generator);"}, "terrain,validation"],
+    ["map", "sector", "own", "tworzy brakujący sektor i zachowuje go w słowniku", {"path": "LandMaster.Game/Terrain/TerrainMap.cs", "line": 27, "excerpt": "sector = new TerrainSector(sectorX, sectorY, _generator);"}, "terrain,validation,simulation"],
     ["map", "generator", "own", "zachowuje generator dla całego świata", {"path": "LandMaster.Game/Terrain/TerrainMap.cs", "line": 19, "excerpt": "_generator = new TerrainGenerator(seed);"}, "terrain,validation"],
-    ["sector", "generator", "use", "pobiera pełne dane w globalnych współrzędnych", {"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 76, "excerpt": "generator.GenerateTiles(originX, originY, StoreTile);"}, "terrain,validation"],
+    ["sector", "generator", "use", "pobiera pełne dane w globalnych współrzędnych", {"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 85, "excerpt": "generator.GenerateTiles(originX, originY, StoreTile);"}, "terrain,validation"],
     ["generator", "octave", "own", "przechowuje parametry sześciu oktaw", {"path": "LandMaster.Game/Terrain/TerrainGenerator.cs", "line": 40, "excerpt": "_octaves[index] = new Octave(\n                Math.Cos(angle), Math.Sin(angle),\n                Math.Tau / wavelengthX, Math.Tau / wavelengthY,\n                random.NextDouble() * Math.Tau, random.NextDouble() * Math.Tau,\n                amplitude);"}, "terrain"],
-    ["renderer", "map", "use", "przygotowuje brakujące sektory aktualnego widoku", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 125, "excerpt": "Terrain.PrepareSectors(bounds);"}, "overview,startup,terrain,rendering"],
-    ["renderer", "camera", "own", "przechowuje kamerę i pyta o obszar sektorów", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 64, "excerpt": "UpdateSectors(Camera.GetVisibleSectorBounds(viewportSize.X, viewportSize.Y));"}, "overview,rendering,controls"],
-    ["renderer", "mesh", "own", "tworzy zasoby nowego sektora", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 137, "excerpt": "var mesh = new TerrainMesh(_graphicsDevice, sector, sectorX, sectorY);"}, "overview,rendering"],
-    ["renderer", "shader", "use", "aktualizuje macierz pożyczonego efektu", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 65, "excerpt": "_effect.Parameters[\"ViewProjection\"].SetValue(\n                Camera.GetViewProjection(viewportSize.X, viewportSize.Y));"}, "rendering"],
-    ["mesh", "sector", "use", "pobiera wysokości geometrii i dane tekstury", {"path": "LandMaster.Game/Graphics/TerrainMesh.cs", "line": 93, "excerpt": "float height = sector.GetHeight(localX, localZ);"}, "rendering,validation"],
+    ["renderer", "map", "use", "przygotowuje brakujące sektory aktualnego widoku", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 159, "excerpt": "Terrain.PrepareSectors(bounds);"}, "overview,startup,terrain,rendering,simulation"],
+    ["renderer", "camera", "own", "przechowuje kamerę i pyta o obszar sektorów", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 126, "excerpt": "UpdateSectors(Camera.GetVisibleSectorBounds(viewportSize.X, viewportSize.Y));"}, "overview,rendering,controls"],
+    ["renderer", "mesh", "own", "tworzy zasoby nowego sektora", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 171, "excerpt": "var mesh = new TerrainMesh(_graphicsDevice, sector, sectorX, sectorY);"}, "overview,rendering,simulation"],
+    ["renderer", "shader", "use", "aktualizuje macierz pożyczonego efektu", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 127, "excerpt": "_effect.Parameters[\"ViewProjection\"].SetValue(\n            Camera.GetViewProjection(viewportSize.X, viewportSize.Y));"}, "rendering"],
+    ["mesh", "sector", "use", "pobiera wysokości geometrii i dane tekstury", {"path": "LandMaster.Game/Graphics/TerrainMesh.cs", "line": 94, "excerpt": "float height = sector.GetHeight(localX, localZ);"}, "rendering,validation"],
     ["content", "shader", "use", "kompiluje shader do XNB", {"path": "LandMaster.Game/Content/Content.mgcb", "line": 12, "excerpt": "/build:Effects/TerrainHeight.fx"}, "validation"],
-    ["tests", "viewTests", "use", "dołącza testy widoku i zasięgu sektorów", {"path": "LandMaster.Tests/Program.cs", "line": 16, "excerpt": "}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases)\n    .Concat(TerrainStreamingTests.Cases).ToArray();"}, "validation"],
-    ["tests", "generator", "use", "sprawdza powtarzalność danych terenu", {"path": "LandMaster.Tests/Program.cs", "line": 39, "excerpt": "var first = new TerrainGenerator(20261203);\n    var second = new TerrainGenerator(20261203);"}, "validation"],
-    ["tests", "sector", "use", "sprawdza globalne współrzędne sektorów", {"path": "LandMaster.Tests/Program.cs", "line": 203, "excerpt": "var sector = new TerrainSector(position.X, position.Y, generator);"}, "validation"],
-    ["tests", "map", "use", "sprawdza współrzędne, ponowne użycie i odtwarzanie", {"path": "LandMaster.Tests/Program.cs", "line": 221, "excerpt": "var map = new TerrainMap(seed);"}, "validation"],
+    ["tests", "viewTests", "use", "dołącza testy widoku i zasięgu sektorów", {"path": "LandMaster.Tests/Program.cs", "line": 17, "excerpt": "}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases)\n    .Concat(TerrainStreamingTests.Cases).ToArray();"}, "validation"],
+    ["tests", "generator", "use", "sprawdza powtarzalność danych terenu", {"path": "LandMaster.Tests/Program.cs", "line": 45, "excerpt": "var first = new TerrainGenerator(20261203);\n    var second = new TerrainGenerator(20261203);"}, "validation"],
+    ["tests", "sector", "use", "sprawdza współrzędne sektorów i maski spływu", {"path": "LandMaster.Tests/Program.cs", "line": 213, "excerpt": "var sector = new TerrainSector(position.X, position.Y, generator);"}, "validation"],
+    ["tests", "map", "use", "sprawdza współrzędne, ponowne użycie i odtwarzanie", {"path": "LandMaster.Tests/Program.cs", "line": 266, "excerpt": "var map = new TerrainMap(seed);"}, "validation"],
     ["viewTests", "camera", "use", "sprawdza kąty, stałą skalę i głębokość", {"path": "LandMaster.Tests/TerrainViewTests.cs", "line": 26, "excerpt": "var camera = new TerrainCamera(192, 192, TerrainMesh.HeightScale, focusHeight);"}, "validation"],
     ["viewTests", "mesh", "use", "sprawdza geometrię, granice i pakowanie danych", {"path": "LandMaster.Tests/TerrainViewTests.cs", "line": 113, "excerpt": "VertexPositionTexture[] origin = TerrainMesh.CreateVertices(map.GetSector(x, y), x, y);"}, "validation"],
     ["core", "scene", "use", "aktualizuje tylko aktywną scenę", {"path": "MonoGameLibrary/Core.cs", "line": 111, "excerpt": "s_activeScene.Update(gameTime);"}, "controls"],
-    ["scene", "controller", "own", "tworzy kontroler kamery renderera", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 35, "excerpt": "_cameraController = new CameraController(_terrainRenderer.Camera);"}, "controls"],
-    ["scene", "trackpad", "own", "posiada adapter gestów okna gry", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 36, "excerpt": "_trackpad = new MacTrackpadInput(Core.Instance.Window.Handle);"}, "controls"],
-    ["scene", "cameraInput", "own", "składa migawkę z uwzględnieniem UI", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 78, "excerpt": "var input = new CameraInput(keyboard, Core.Input.Mouse.CurrentState,"}, "controls"],
-    ["scene", "trackpadFrame", "use", "odczytuje i opróżnia bufor gestów", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 55, "excerpt": "MacTrackpadFrame gestures = _trackpad.Read(pointerEnabled);"}, "controls"],
+    ["scene", "controller", "own", "tworzy kontroler kamery renderera", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 36, "excerpt": "_cameraController = new CameraController(_terrainRenderer.Camera);"}, "controls"],
+    ["scene", "trackpad", "own", "posiada adapter gestów okna gry", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 37, "excerpt": "_trackpad = new MacTrackpadInput(Core.Instance.Window.Handle);"}, "controls"],
+    ["scene", "cameraInput", "own", "składa migawkę z uwzględnieniem UI", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 79, "excerpt": "var input = new CameraInput(keyboard, Core.Input.Mouse.CurrentState,"}, "controls"],
+    ["scene", "trackpadFrame", "use", "odczytuje i opróżnia bufor gestów", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 56, "excerpt": "MacTrackpadFrame gestures = _trackpad.Read(pointerEnabled);"}, "controls"],
     ["controller", "cameraInput", "use", "stosuje dozwolone wejście z migawki", {"path": "LandMaster.Game/Input/CameraController.cs", "line": 20, "excerpt": "public void Update(CameraInput input, float elapsedSeconds)"}, "controls"],
     ["controller", "camera", "use", "przekazuje przesunięcie obrazu do kamery", {"path": "LandMaster.Game/Input/CameraController.cs", "line": 38, "excerpt": "camera.Pan(input.Pan);"}, "controls,validation"],
     ["trackpad", "nativeInput", "own", "instaluje monitor dla okna Cocoa", {"path": "LandMaster.Game/Input/MacTrackpadInput.cs", "line": 34, "excerpt": "_handle = NativeMethods.Create(windowInfo.CocoaWindow);"}, "controls"],
     ["trackpad", "trackpadFrame", "own", "zwraca delty od ostatniego odczytu", {"path": "LandMaster.Game/Input/MacTrackpadInput.cs", "line": 57, "excerpt": "return new MacTrackpadFrame((float)frame.PanX, (float)frame.PanY,"}, "controls"],
-    ["tests", "controlTests", "use", "dołącza testy sterowania", {"path": "LandMaster.Tests/Program.cs", "line": 16, "excerpt": "}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases)\n    .Concat(TerrainStreamingTests.Cases).ToArray();"}, "validation"],
+    ["tests", "controlTests", "use", "dołącza testy sterowania", {"path": "LandMaster.Tests/Program.cs", "line": 17, "excerpt": "}.Concat(TerrainViewTests.Cases).Concat(CameraControlTests.Cases)\n    .Concat(TerrainStreamingTests.Cases).ToArray();"}, "validation"],
     ["controlTests", "controller", "use", "sprawdza klawiaturę, przyciski i gesty", {"path": "LandMaster.Tests/CameraControlTests.cs", "line": 121, "excerpt": "var controller = new CameraController(camera);"}, "validation"],
     ["controlTests", "camera", "use", "sprawdza przesuwanie po obrocie i zoomie", {"path": "LandMaster.Tests/CameraControlTests.cs", "line": 39, "excerpt": "camera.Pan(drag);"}, "validation"],
     ["scene", "camera", "own", "tworzy kamerę na początkowej wysokości terenu", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 29, "excerpt": "var camera = new TerrainCamera(InitialTerrainWidth, InitialTerrainHeight,\n            TerrainMesh.HeightScale, focusHeight);"}, "overview,rendering,controls"],
-    ["mesh", "shader", "use", "wiąże teksturę danych własnego sektora", {"path": "LandMaster.Game/Graphics/TerrainMesh.cs", "line": 57, "excerpt": "effect.Parameters[\"DataTexture\"].SetValue(_dataTexture);"}, "rendering"],
-    ["tests", "streamingTests", "use", "dołącza pięć testów wczytywania sektorów", {"path": "LandMaster.Tests/Program.cs", "line": 17, "excerpt": ".Concat(TerrainStreamingTests.Cases).ToArray();"}, "validation"],
+    ["mesh", "shader", "use", "wiąże teksturę danych i bieżącej wilgotności", {"path": "LandMaster.Game/Graphics/TerrainMesh.cs", "line": 57, "excerpt": "effect.Parameters[\"DataTexture\"].SetValue(_dataTexture);\n        effect.Parameters[\"MoistureTexture\"].SetValue(moisture);"}, "rendering,simulation"],
+    ["tests", "streamingTests", "use", "dołącza pięć testów wczytywania sektorów", {"path": "LandMaster.Tests/Program.cs", "line": 18, "excerpt": ".Concat(TerrainStreamingTests.Cases).ToArray();"}, "validation"],
     ["streamingTests", "map", "use", "sprawdza usuwanie i odtwarzanie danych", {"path": "LandMaster.Tests/TerrainStreamingTests.cs", "line": 42, "excerpt": "map.RetainSectors(new Rectangle(10, 10, 1, 1));"}, "validation"],
     ["streamingTests", "camera", "use", "sprawdza zasięg i głębokość aktualnego widoku", {"path": "LandMaster.Tests/TerrainStreamingTests.cs", "line": 152, "excerpt": "Rectangle bounds = camera.GetVisibleSectorBounds(viewport.Width, viewport.Height);"}, "validation"],
-    ["sector", "tile", "own", "składa komplet danych komórki z tablic komponentów", {"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 88, "excerpt": "return new TerrainTile("}, "terrain"],
+    ["sector", "tile", "own", "składa komplet danych komórki z tablic komponentów", {"path": "LandMaster.Game/Terrain/TerrainSector.cs", "line": 109, "excerpt": "return new TerrainTile("}, "terrain"],
     ["generator", "tile", "own", "tworzy dane komórki ze wspólnej próbki świata", {"path": "LandMaster.Game/Terrain/TerrainGenerator.cs", "line": 87, "excerpt": "storeTile(x, y, new TerrainSector.TerrainTile(\n                    GetHeight(worldX, worldY), moisture, _subsoilKinds[zone]));"}, "terrain"],
-    ["generator", "puddle", "own", "tworzy parę kałuż dla każdego podłoża", {"path": "LandMaster.Game/Terrain/TerrainGenerator.cs", "line": 147, "excerpt": "puddles[zone * PuddlesPerZone] = new Puddle(lowX, lowY, random.Next(12, PuddleMargin));"}, "terrain"]
+    ["generator", "puddle", "own", "tworzy parę kałuż dla każdego podłoża", {"path": "LandMaster.Game/Terrain/TerrainGenerator.cs", "line": 147, "excerpt": "puddles[zone * PuddlesPerZone] = new Puddle(lowX, lowY, random.Next(12, PuddleMargin));"}, "terrain"],
+    ["scene", "moistureShader", "own", "ładuje oddzielny efekt symulacji", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 32, "excerpt": "Effect moistureEffect = Content.Load<Effect>(\"Effects/MoistureFlow\");"}, "simulation"],
+    ["scene", "renderer", "use", "przekazuje czas po aktualizacji sterowania", {"path": "LandMaster.Game/Scenes/GameScene.cs", "line": 82, "excerpt": "_terrainRenderer?.Update(gameTime.ElapsedGameTime);"}, "simulation"],
+    ["renderer", "simulation", "own", "tworzy silnik kroków GPU", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 55, "excerpt": "_simulation = new MoistureSimulation(graphicsDevice, moistureEffect);"}, "simulation"],
+    ["renderer", "sectorMoisture", "own", "posiada aktywny stan i migawki wilgotności", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 54, "excerpt": "_moisture = new SectorMoisture(graphicsDevice);"}, "rendering,simulation"],
+    ["renderer", "sectorMoisture", "use", "zapisuje wilgotność przed zwolnieniem sektora", {"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 151, "excerpt": "_moisture.Deactivate(position, Terrain.GetSector(position.X, position.Y));"}, "simulation"],
+    ["sectorMoisture", "simulation", "use", "przekazuje aktywne tekstury do kroku", {"path": "LandMaster.Game/Graphics/SectorMoisture.cs", "line": 50, "excerpt": "simulation.Step(_textures);"}, "simulation"],
+    ["sectorMoisture", "sector", "use", "łączy maskę kierunków z zapisanym lub początkowym poziomem", {"path": "LandMaster.Game/Graphics/SectorMoisture.cs", "line": 30, "excerpt": "_pixels[index] = new Color(sector.GetDownhillMask(x, y), level, level, capacity);"}, "simulation"],
+    ["simulation", "sector", "use", "korzysta ze wspólnej kolejności kierunków", {"path": "LandMaster.Game/Graphics/MoistureSimulation.cs", "line": 240, "excerpt": "Point direction = TerrainSector.GetFlowDirection(index);"}, "simulation"],
+    ["simulation", "moistureShader", "use", "wybiera techniki przepływu i resetu", {"path": "LandMaster.Game/Graphics/MoistureSimulation.cs", "line": 41, "excerpt": "_flowTechnique = effect.Techniques[\"Flow\"];\n        _resetTechnique = effect.Techniques[\"Reset\"];"}, "simulation"],
+    ["content", "moistureShader", "use", "kompiluje efekt obliczeniowy do XNB", {"path": "LandMaster.Game/Content/Content.mgcb", "line": 18, "excerpt": "/build:Effects/MoistureFlow.fx"}, "validation"],
+    ["tests", "gpuTests", "use", "dodaje testy GPU po opcji --gpu", {"path": "LandMaster.Tests/Program.cs", "line": 38, "excerpt": "failures += MoistureSimulationTests.RunCases();"}, "validation"],
+    ["gpuTests", "simulation", "own", "sprawdza rzeczywiste kroki efektu GPU", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 70, "excerpt": "using var simulation = new MoistureSimulation(GraphicsDevice, effect);"}, "validation"],
+    ["gpuTests", "sectorMoisture", "own", "sprawdza usunięcie i odtworzenie zmienionej wilgotności", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 334, "excerpt": "using var moisture = new SectorMoisture(GraphicsDevice);"}, "validation"],
+    ["gpuTests", "moistureShader", "own", "ładuje skompilowany efekt przepływu", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 50, "excerpt": "Effect effect = Content.Load<Effect>(\"Effects/MoistureFlow\");"}, "validation"]
   ],
   "views": [
     {
@@ -375,13 +450,18 @@ dotnet run --project LandMaster.Tests</code></pre>
     },
     {
       "id": "terrain", "title": "Generowanie terenu",
-      "description": "Jedno ziarno ustala wysokości, równe strefy podłoża i kałuże. Globalne współrzędne zachowują zgodne dane sektorów podczas wczytywania.",
+      "description": "Jedno ziarno ustala wysokości, równe strefy podłoża i początkowe kałuże. Globalne współrzędne zachowują zgodne dane początkowe sektorów.",
       "columns": [["scene", "map", "renderer"], ["sector", "tile", "generator"], ["octave", "puddle"]]
     },
     {
       "id": "rendering", "title": "Renderowanie",
-      "description": "Widok wyznacza sektory z marginesem. Shader danych przedstawia podłoże, wysokość i niebieskie piksele wilgotności Bayera 8 × 8 wewnątrz każdego woksela.",
-      "columns": [["scene", "map", "sector"], ["renderer", "camera"], ["mesh", "shader"]]
+      "description": "Widok wyznacza sektory z marginesem. Shader zaznacza granice wokseli cienką siatką, a wewnątrz pokazuje rodzaj podłoża, jasność zależną od wysokości i wilgotność we wzorze Bayera 8 × 8.",
+      "columns": [["scene", "map", "sector"], ["renderer", "camera", "sectorMoisture"], ["mesh", "shader"]]
+    },
+    {
+      "id": "simulation", "title": "Symulacja wilgotności",
+      "description": "Co sekundę GPU przenosi wodę do niższych sąsiadów; komórki mokre na początku kroku i bez udanego odpływu tracą jednostkę do gruntu. Stan nieaktywnych sektorów jest zachowany w RAM i wznawiany po powrocie.",
+      "columns": [["scene", "renderer", "map", "sector"], ["sectorMoisture", "simulation"], ["moistureShader", "shader", "mesh"]]
     },
     {
       "id": "controls", "title": "Sterowanie",
@@ -390,8 +470,8 @@ dotnet run --project LandMaster.Tests</code></pre>
     },
     {
       "id": "validation", "title": "Testy i zasoby",
-      "description": "26 testów bez GPU obejmuje pełne dane, pakowanie tekstury, ciągłość sektorów, wczytywanie, zasięg widoku i sterowanie. MGCB osobno kompiluje shader do XNB.",
-      "columns": [["tests", "viewTests", "streamingTests", "controlTests", "content"], ["generator", "sector", "shader", "controller"], ["map", "camera", "mesh"]]
+      "description": "27 testów bez GPU obejmuje pełne dane, pakowanie tekstury, ciągłość sektorów, wczytywanie, zasięg widoku i sterowanie. Opcja --gpu dodaje 11 testów przepływu, wsiąkania i zapisanej wilgotności. MGCB kompiluje osobne efekty wizualizacji oraz symulacji.",
+      "columns": [["tests", "viewTests", "streamingTests", "controlTests", "gpuTests", "content"], ["generator", "sector", "shader", "moistureShader", "controller", "simulation"], ["map", "camera", "mesh", "sectorMoisture"]]
     }
   ]
 }

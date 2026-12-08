@@ -10,3 +10,9 @@
 /processor:EffectProcessor
 /processorParam:DebugMode=Auto
 /build:Effects/TerrainHeight.fx
+
+#begin Effects/MoistureFlow.fx
+/importer:EffectImporter
+/processor:EffectProcessor
+/processorParam:DebugMode=Auto
+/build:Effects/MoistureFlow.fx
