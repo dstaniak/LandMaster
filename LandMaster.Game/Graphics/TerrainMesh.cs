@@ -6,7 +6,7 @@ using Microsoft.Xna.Framework.Graphics;
 namespace LandMaster.Graphics;
 
 /// <summary>
-/// Owns one sector's mesh and voxel colors. X/Z use global voxel coordinates;
+/// Owns one sector's mesh and packed tile data. X/Z use global voxel coordinates;
 /// normalized heights become world Y values, rather than individual cube faces.
 /// </summary>
 internal sealed class TerrainMesh : IDisposable
@@ -19,7 +19,7 @@ internal sealed class TerrainMesh : IDisposable
 
     private readonly GraphicsDevice _graphicsDevice;
     private readonly VertexBuffer _vertexBuffer;
-    private readonly Texture2D _heightTexture;
+    private readonly Texture2D _dataTexture;
     private bool _disposed;
 
     public TerrainMesh(GraphicsDevice graphicsDevice, TerrainSector sector, int sectorX, int sectorY)
@@ -29,20 +29,21 @@ internal sealed class TerrainMesh : IDisposable
 
         _graphicsDevice = graphicsDevice;
         VertexPositionTexture[] vertices = CreateVertices(sector, sectorX, sectorY);
-        Color[] pixels = CreateHeightPixels(sector);
+        Color[] pixels = CreateDataPixels(sector);
         _vertexBuffer = new VertexBuffer(graphicsDevice, VertexPositionTexture.VertexDeclaration,
             VertexCount, BufferUsage.WriteOnly);
 
         try
         {
-            _heightTexture = new Texture2D(graphicsDevice, TerrainSector.Size, TerrainSector.Size);
+            _dataTexture = new Texture2D(graphicsDevice, TerrainSector.Size, TerrainSector.Size,
+                false, SurfaceFormat.Color);
             _vertexBuffer.SetData(vertices);
-            _heightTexture.SetData(pixels);
+            _dataTexture.SetData(pixels);
         }
         catch
         {
             // Until construction succeeds, the renderer cannot own these resources.
-            _heightTexture?.Dispose();
+            _dataTexture?.Dispose();
             _vertexBuffer.Dispose();
             throw;
         }
@@ -53,7 +54,7 @@ internal sealed class TerrainMesh : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         _graphicsDevice.Indices = indices;
         _graphicsDevice.SetVertexBuffer(_vertexBuffer);
-        effect.Parameters["HeightTexture"].SetValue(_heightTexture);
+        effect.Parameters["DataTexture"].SetValue(_dataTexture);
 
         foreach (EffectPass pass in effect.CurrentTechnique.Passes)
         {
@@ -72,7 +73,7 @@ internal sealed class TerrainMesh : IDisposable
 
         // The renderer owns the shared indices; the scene owns the effect.
         _vertexBuffer.Dispose();
-        _heightTexture.Dispose();
+        _dataTexture.Dispose();
         _disposed = true;
     }
 
@@ -120,16 +121,23 @@ internal sealed class TerrainMesh : IDisposable
         return indices;
     }
 
-    private static Color[] CreateHeightPixels(TerrainSector sector)
+    /// <summary>Packs height, moisture, subsoil and flora into RGBA bytes for the shader.</summary>
+    public static Color[] CreateDataPixels(TerrainSector sector)
     {
+        ArgumentNullException.ThrowIfNull(sector);
+
         var pixels = new Color[TerrainSector.Size * TerrainSector.Size];
-        for (int y = 0; y < TerrainSector.Size; y++)
+        for (int y = 0; y < TerrainSector.Size; ++y)
         {
-            for (int x = 0; x < TerrainSector.Size; x++)
+            for (int x = 0; x < TerrainSector.Size; ++x)
             {
-                // Only presentation is quantized; the sector retains its float height.
-                byte height = (byte)MathF.Round(sector.GetHeight(x, y) * 255f);
-                pixels[y * TerrainSector.Size + x] = new Color(height, height, height, byte.MaxValue);
+                var tile = sector.GetTile(x, y);
+                // Only presentation is quantized; enum channels retain their raw IDs.
+                byte r = (byte)MathF.Round(tile.Height * 255f);
+                byte g = (byte)tile.Moisture;
+                byte b = (byte)tile.SubsoilKind;
+                byte a = (byte)tile.FloraKind;
+                pixels[y * TerrainSector.Size + x] = new Color(r, g, b, a);
             }
         }
 

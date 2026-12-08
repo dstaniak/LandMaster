@@ -34,6 +34,7 @@ internal sealed class TerrainRenderer : IDisposable
         Camera = camera;
         _graphicsDevice = graphicsDevice;
         _effect = effect;
+        _effect.Parameters["SectorSize"].SetValue((float)TerrainSector.Size);
         ushort[] indices = TerrainMesh.CreateIndices();
         _indexBuffer = new IndexBuffer(graphicsDevice, IndexElementSize.SixteenBits,
             indices.Length, BufferUsage.WriteOnly);

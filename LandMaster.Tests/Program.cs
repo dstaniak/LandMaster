@@ -6,9 +6,10 @@ using LandMaster.Tests;
 // GPU-free regression checks; a failed check returns a nonzero exit code.
 var tests = new (string Name, Action Run)[]
 {
-    ("A seed reproduces the same height field", ReproducibleTerrain),
+    ("A seed reproduces the same terrain data", ReproducibleTerrain),
     ("Different seeds change the terrain", DifferentSeeds),
     ("Heights stay normalized and vary along both axes", HeightRangeAndVariation),
+    ("Each subsoil has dry ground and puddles with every moisture level", SubsoilAndMoisture),
     ("Sectors preserve global coordinates at every edge", SectorCoordinates),
     ("World samples resolve across positive and negative sector edges", WorldCoordinates),
     ("Sector indices outside the shared border are rejected", InvalidCoordinates)
@@ -44,6 +45,19 @@ static void ReproducibleTerrain()
             Equal(first.GetHeight(x, y), second.GetHeight(x, y), x, y);
         }
     }
+    foreach (var position in new[] { (X: 0, Y: 0), (X: -2, Y: -3), (X: 1, Y: 2) })
+    {
+        var firstSector = new TerrainSector(position.X, position.Y, first);
+        var secondSector = new TerrainSector(position.X, position.Y, second);
+        for (int y = 0; y <= TerrainSector.Size; y++)
+        {
+            for (int x = 0; x <= TerrainSector.Size; x++)
+            {
+                Check(firstSector.GetTile(x, y).Equals(secondSector.GetTile(x, y)),
+                    $"The same seed changed tile data in sector {position} at ({x}, {y}).");
+            }
+        }
+    }
 }
 
 static void DifferentSeeds()
@@ -59,7 +73,34 @@ static void DifferentSeeds()
         }
     }
 
+    int subsoilDifferences = 0;
+    int moistureDifferences = 0;
+    for (int sectorX = 0; sectorX < 3; sectorX++)
+    {
+        var firstSector = new TerrainSector(sectorX, 0, first);
+        var secondSector = new TerrainSector(sectorX, 0, second);
+        for (int y = 0; y < TerrainSector.Size; y++)
+        {
+            for (int x = 0; x < TerrainSector.Size; x++)
+            {
+                TerrainSector.TerrainTile firstTile = firstSector.GetTile(x, y);
+                TerrainSector.TerrainTile secondTile = secondSector.GetTile(x, y);
+                if (firstTile.SubsoilKind != secondTile.SubsoilKind)
+                {
+                    subsoilDifferences++;
+                }
+
+                if (firstTile.Moisture != secondTile.Moisture)
+                {
+                    moistureDifferences++;
+                }
+            }
+        }
+    }
+
     Check(difference > 1, "Changing the seed must visibly change the height field.");
+    Check(subsoilDifferences > 0, "Changing the seed must change the subsoil zones.");
+    Check(moistureDifferences > 0, "Changing the seed must change the puddles.");
 }
 
 static void HeightRangeAndVariation()
@@ -96,6 +137,63 @@ static void HeightRangeAndVariation()
     }
 }
 
+static void SubsoilAndMoisture()
+{
+    foreach (int seed in new[] { 0, 17, 20261203 })
+    {
+        var generator = new TerrainGenerator(seed);
+        foreach (int region in new[] { -3, 0 })
+        {
+            var counts = new int[3, (int)TerrainSector.Moisture.Size];
+            var lowestWetHeight = new[] { 1f, 1f, 1f };
+            var highestWetHeight = new float[3];
+            for (int sectorY = region; sectorY < region + 3; sectorY++)
+            {
+                for (int sectorX = region; sectorX < region + 3; sectorX++)
+                {
+                    var sector = new TerrainSector(sectorX, sectorY, generator);
+                    for (int y = 0; y < TerrainSector.Size; y++)
+                    {
+                        for (int x = 0; x < TerrainSector.Size; x++)
+                        {
+                            TerrainSector.TerrainTile tile = sector.GetTile(x, y);
+                            int subsoil = (int)tile.SubsoilKind;
+                            int moisture = (int)tile.Moisture;
+                            Check(subsoil >= 0 && subsoil < 3, $"Unknown subsoil, seed {seed}.");
+                            Check(moisture >= 0 && moisture < (int)TerrainSector.Moisture.Size,
+                                $"Unknown moisture level, seed {seed}.");
+                            Check(tile.FloraKind == TerrainSector.FloraKind.None,
+                                "Flora must remain absent in the terrain preview.");
+                            counts[subsoil, moisture]++;
+                            if (tile.Moisture == TerrainSector.Moisture.Full)
+                            {
+                                lowestWetHeight[subsoil] = Math.Min(lowestWetHeight[subsoil], tile.Height);
+                                highestWetHeight[subsoil] = Math.Max(highestWetHeight[subsoil], tile.Height);
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (int subsoil = 0; subsoil < 3; subsoil++)
+            {
+                int total = 0;
+                for (int moisture = 0; moisture < (int)TerrainSector.Moisture.Size; moisture++)
+                {
+                    Check(counts[subsoil, moisture] > 0,
+                        $"Subsoil {subsoil} is missing moisture level {moisture}, seed {seed}.");
+                    total += counts[subsoil, moisture];
+                }
+
+                Check(total >= 192 * 192 / 4 && total <= 192 * 192 / 2,
+                    $"Subsoil {subsoil} should occupy roughly a third of the preview region.");
+                Check(highestWetHeight[subsoil] - lowestWetHeight[subsoil] > 0.05f,
+                    $"Subsoil {subsoil} needs puddle centers at different heights, seed {seed}.");
+            }
+        }
+    }
+}
+
 static void SectorCoordinates()
 {
     var generator = new TerrainGenerator(1234);
@@ -110,6 +208,7 @@ static void SectorCoordinates()
                 int worldX = position.X * TerrainSector.Size + x;
                 int worldY = position.Y * TerrainSector.Size + y;
                 Equal(generator.GetHeight(worldX, worldY), sector.GetHeight(x, y), worldX, worldY);
+                Equal(generator.GetHeight(worldX, worldY), sector.GetTile(x, y).Height, worldX, worldY);
             }
         }
     }
@@ -137,6 +236,10 @@ static void InvalidCoordinates()
     Reject(() => sector.GetHeight(0, -1));
     Reject(() => sector.GetHeight(TerrainSector.Size + 1, 0));
     Reject(() => sector.GetHeight(0, TerrainSector.Size + 1));
+    Reject(() => sector.GetTile(-1, 0));
+    Reject(() => sector.GetTile(0, -1));
+    Reject(() => sector.GetTile(TerrainSector.Size + 1, 0));
+    Reject(() => sector.GetTile(0, TerrainSector.Size + 1));
 }
 
 static void Equal(float expected, float actual, int x, int y)
