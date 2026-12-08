@@ -101,11 +101,11 @@ float4 MainPS(VertexShaderOutput input) : COLOR
     float2 voxelUV = frac(voxelPosition);
     float2 bayerIndex = floor(voxelUV * 8.0);
     float3 groundColor = GetSubsoilColor(kind);
+    groundColor *= 1.0 - 0.16 * GetGridCoverage(voxelPosition, voxelUV);
     float3 waterColor = float3(0.12, 0.42, 0.90);
     float waterOpacity = moisture >= GetMoistureThreshold(bayerIndex) ? 0.5 : 0.0;
     float3 color = lerp(groundColor, waterColor, waterOpacity);
     color *= lerp(0.35, 1.0, data.r);
-    color = lerp(color, float3(0.80, 0.80, 0.80), 0.28 * GetGridCoverage(voxelPosition, voxelUV));
     // Emit exact RGB8 levels instead of fractional colors that can be dithered.
     color = floor(color * 255.0 + 0.5) / 255.0;
     // Flora is intentionally ignored; its data byte must not become opacity.

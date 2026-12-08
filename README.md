@@ -136,10 +136,10 @@ Output is opaque (alpha 1)
 and rounded to exact RGB8 levels. Point sampling, no mipmaps and disabled
 multisampling keep the moisture pattern sharp. A flat voxel initially projects
 to about 14 by 10 pixels. Zooming out makes some pattern details too small
-to distinguish. A thin neutral grid marks voxel borders with lines about one
-screen pixel wide. The lines fade as voxels shrink on screen, while Bayer
-pixels inside them stay sharp. The grid uses the existing drawing pass and
-adds no geometry.
+to distinguish. At voxel borders the shader darkens the local subsoil color by
+up to 16% before blending in moisture. The lines are about one screen pixel
+wide and fade as voxels shrink on screen. The grid uses the existing drawing
+pass and adds no geometry.
 A depth buffer hides terrain behind nearer slopes. Visualization uses one draw
 call per sector, and all sectors share the same index buffer. Camera revisions and viewport
 changes update the projection uniform and the required sector rectangle. Only
