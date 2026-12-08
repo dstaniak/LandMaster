@@ -73,14 +73,7 @@ internal sealed class TerrainSector
 
         // Sampling the same global coordinates on both sides of a boundary
         // makes neighboring meshes meet even when loaded at different times.
-        for (int y = 0; y < SampleRowSize; y++)
-        {
-            for (int x = 0; x < SampleRowSize; x++)
-            {
-                _height[x, y] = generator.GetHeight(
-                    checked(originX + x), checked(originY + y));
-            }
-        }
+        generator.GenerateTiles(originX, originY, StoreTile);
     }
 
     public float GetHeight(int localX, int localY)
@@ -92,13 +85,19 @@ internal sealed class TerrainSector
     public TerrainTile GetTile(int localX, int localY)
     {
         AssertPosition(localX, localY);
-        return new
-        (
-            _height[localX, localY], 
-            _moisture[localX, localY], 
-            _subsoil[localX, localY], 
-            _flora[localX, localY]
-        );
+        return new TerrainTile(
+            _height[localX, localY],
+            _moisture[localX, localY],
+            _subsoil[localX, localY],
+            _flora[localX, localY]);
+    }
+
+    private void StoreTile(int x, int y, TerrainTile tile)
+    {
+        _height[x, y] = tile.Height;
+        _moisture[x, y] = tile.Moisture;
+        _subsoil[x, y] = tile.SubsoilKind;
+        _flora[x, y] = tile.FloraKind;
     }
 
     private void AssertPosition(int localX, int localY)
