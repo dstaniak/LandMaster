@@ -49,7 +49,13 @@ float4 FlowPS(float2 coordinates : TEXCOORD0) : COLOR
 float4 ResetPS(float2 coordinates : TEXCOORD0) : COLOR
 {
     float4 state = ReadState(coordinates);
-    return float4(state.r, state.g, state.g, 7.0 - state.g) / 255.0;
+    // Level + remaining capacity starts at 7. Inflow preserves that sum;
+    // each successful outflow reduces it by one. With no outflow, B still
+    // holds the starting level, so newly arrived water waits until next tick.
+    bool noOutflow = state.g + state.a == 7.0;
+    bool infiltrates = noOutflow && state.b > 0.0;
+    float level = state.g - (infiltrates ? 1.0 : 0.0);
+    return float4(state.r, level, level, 7.0 - level) / 255.0;
 }
 
 // SpriteBatch supplies its vertex shader, including DesktopGL orientation.

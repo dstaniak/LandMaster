@@ -6,6 +6,7 @@ and an initial 45-degree azimuth in a resizable 1280 by 720 window. Sand is
 yellow-orange, clay is brown and soil is dark neutral gray (base RGB 0.15).
 Higher ground rises geometrically and becomes brighter. Moisture adds blue
 Bayer-dithered pixels within each voxel and flows downhill once per second.
+Blocked water seeps into the ground.
 
 ## Run
 
@@ -102,10 +103,18 @@ neighbors in the order NW, N, NE, W, E, SW, S, SE. Direction passes offer one
 unit per eligible neighbor. A cell can send only the water present at the
 start of the tick and accept only its initial free capacity up to level 7.
 Received water waits for the next tick, and outgoing water does not create
-new receiving capacity within the same tick. The GPU batches up to 8 by 8
-sectors, capturing every block and its eight-voxel border before publishing
-any result. Each block uses its snapshot and a shared scratch target, then
-copies results directly to the sector textures. This preserves the same
+new receiving capacity within the same tick.
+
+After all eight directions, a voxel that was wet at the start and sent no
+water loses exactly one unit to ground infiltration. Sending even one unit
+prevents that extra loss. A voxel that started Dry and received water keeps
+it until the next tick. Full neighbors, a closed inactive boundary or losing
+competition for receiving capacity can all prevent outflow and trigger
+infiltration.
+
+The GPU batches up to 8 by 8 sectors, capturing every block and its eight-voxel
+border before publishing any result. Each block uses its snapshot and a shared
+scratch target, then copies results directly to the sector textures. This preserves the same
 tick-start state across block boundaries and regardless of iteration order.
 
 Water crosses active sector borders, including diagonal corners. The edge of
@@ -170,7 +179,7 @@ matching sector edges, local texture coordinates and valid triangle indices.
 Control tests cover unrestricted camera-relative panning, orbiting, zoom bounds,
 keyboard and button mappings, gesture deltas, UI capture and focus resets.
 
-After building the desktop content, run the 10 optional GPU moisture cases:
+After building the desktop content, run the 11 optional GPU moisture cases:
 
 ```sh
 dotnet run --project LandMaster.Tests -c Release -- --gpu
@@ -181,18 +190,20 @@ loads the latest compiled `Effects/MoistureFlow.xnb` from the desktop Debug or
 Release output. Cases cover one-unit downhill transfers, direction priority,
 full receivers, dry senders, competing inflows, fixed tick-start budgets,
 no same-tick forwarding, all eight sector seams, block boundaries and corners,
-closed inactive boundaries,
-multiple ticks and eviction/reactivation. Reordered sector inputs must give the
-same result. Synthetic steps also check total
-water, unchanged downhill masks, levels 0–7 and reset budgets. The drawing
-shader and physical input devices still need a visual/manual check.
+closed inactive boundaries, multiple ticks, infiltration and eviction/reactivation.
+Reordered sector inputs must give the same result. Synthetic steps also check
+total water after the expected infiltration losses, unchanged downhill masks,
+levels 0–7 and reset budgets. The drawing shader and physical input devices
+still need a visual/manual check.
 
 For a visual smoke check, confirm the oblique terrain surface, lighter hills,
 three subsoil colors, crisp blue moisture patterns within individual voxels
 and continuous sector boundaries.
 Check the initial puddle gradients and their downhill flow at one-second
-intervals. Observe flow across sector edges and diagonal corners. Travel beyond
-the original area in all directions, then return and confirm the same hills
+intervals. Confirm that initially wet voxels with no successful outflow lose
+one level per tick, while flowing voxels avoid this extra loss. Observe flow
+across sector edges and diagonal corners. Travel beyond the original area in
+all directions, then return and confirm the same hills
 and the moisture state retained when those sectors became inactive. Zoom
 out and rotate to reveal more sectors, checking for gaps at screen edges.
 Resize the window and confirm that voxel size stays fixed at the selected zoom.

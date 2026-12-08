@@ -111,17 +111,18 @@
     <p>Istniejące sektory są wykorzystywane ponownie, a nie przebudowywane przy każdej zmianie kamery. Aktywne zasoby GPU zależą od widoku i marginesu. Migawki wilgotności w RAM zależą od odwiedzonych sektorów ze zmianami; poza aktywnym obszarem symulacja jest wstrzymana. Zwolnienie renderera usuwa siatki, stan wilgotności, zasoby symulacji, wspólne indeksy i rasterizer; efekty zwalnia ContentManager sceny.</p>
   </template>
   <template id="operation-simulation">
-    <p><strong>MoistureSimulation przesuwa wilgotność na GPU w osobnym kroku, niezależnym od wizualizacji.</strong> Poziomy pozostają całkowite w zakresie 0–7, a łączna ilość wody jest zachowana w aktywnym obszarze.</p>
+    <p><strong>MoistureSimulation przesuwa wilgotność na GPU w osobnym kroku, niezależnym od wizualizacji.</strong> Poziomy pozostają całkowite w zakresie 0–7. Przepływ zachowuje ilość wody, a mokre na początku kroku komórki bez udanego odpływu tracą po jednej jednostce do gruntu.</p>
     <ol class="operation-flow" aria-label="Krok symulacji wilgotności">
       <li>Podział na bloki<small>Bloki obejmują do 8 × 8 sektorów, ze siatką zakotwiczoną w najmniejszych aktywnych X/Y. Każdy zachowuje ciasny prostokąt swoich aktywnych sektorów.</small></li>
       <li>Stan początku kroku<small>Wszystkie bloki kopiują stan wejściowy z marginesem ośmiu komórek przed publikacją jakiegokolwiek wyniku. Nieaktywne sektory i luki mają zerowy budżet oraz pojemność.</small></li>
       <li>Obszar roboczy<small>Obliczenia przełączają się między migawką GPU danego bloku i jednym współdzielonym buforem roboczym. Bufor rośnie do największego dotychczasowego bloku z marginesem, maksymalnie 528 × 528.</small></li>
       <li>Osiem kierunków<small>Kolejność NW, N, NE, W, E, SW, S, SE. Każdy przebieg oferuje jedną jednostkę niższemu sąsiadowi, jeśli nadawca ma budżet, a odbiorca pojemność.</small></li>
       <li>Budżety początku kroku<small>Można wysłać tylko początkową wodę i przyjąć tylko początkowe wolne miejsce. Odebrana woda czeka do kolejnego kroku, a oddana nie zwiększa bieżącej pojemności.</small></li>
+      <li>Wsiąkanie<small>Po ośmiu kierunkach mokry na starcie woksel, który nic nie oddał, traci dokładnie jedną jednostkę. Udany odpływ choć jednej jednostki wyłącza ten ubytek; początkowo Dry przyjmujący wodę nie traci jej w tym kroku.</small></li>
       <li>Publikacja bloku<small>Po ośmiu przebiegach wnętrza 64 × 64 trafiają bezpośrednio do tekstur sektorów. Inne bloki nadal liczą z własnych migawek początku kroku, więc kolejność nie zmienia wyniku.</small></li>
-      <li>Następny krok<small>Reset ustawia nowy budżet na bieżącą wilgotność i pojemność na 7 minus wilgotność. Ta tekstura jest również odczytywana przez wizualizację.</small></li>
+      <li>Następny krok<small>Reset po wsiąkaniu ustawia nowy budżet na końcową wilgotność i pojemność na 7 minus wilgotność. Ta tekstura jest również odczytywana przez wizualizację.</small></li>
     </ol>
-    <p>Maska kierunków spływu powstaje raz w TerrainSector z porównania pełnych wysokości float ośmiu sąsiadów, przed kwantyzacją do bajtu. Równa wysokość nie dopuszcza przepływu. Margines roboczy pozwala rozstrzygnąć wszystkie osiem przebiegów także przez granice sektorów i po przekątnej.</p>
+    <p>Maska kierunków spływu powstaje raz w TerrainSector z porównania pełnych wysokości float ośmiu sąsiadów, przed kwantyzacją do bajtu. Równa wysokość nie dopuszcza przepływu. Pełni sąsiedzi, zamknięta granica lub przegrana konkurencja o pojemność mogą zablokować wszystkie odpływy i spowodować wsiąkanie. Margines roboczy pozwala rozstrzygnąć wszystkie osiem przebiegów także przez granice sektorów i po przekątnej.</p>
   </template>
   <template id="operation-sectorMoisture">
     <p><strong>SectorMoisture posiada aktywne tekstury wilgotności oraz migawki nieaktywnych sektorów w RAM.</strong> Nie zapisuje stanu na dysk i nie aktualizuje początkowych kafli CPU po każdym kroku.</p>
@@ -143,7 +144,7 @@
         <tr><th scope="row">B</th><td>Pozostała ilość początkowej wody, którą można oddać w tym kroku.</td></tr>
         <tr><th scope="row">A</th><td>Pozostała początkowa pojemność przyjmowania wody.</td></tr>
       </tbody></table></div>
-    <p>Technika Flow rozstrzyga pojedynczy kierunek przepływu. Technika Reset zachowuje maskę i wilgotność, ustawia B = G oraz A = 7 − G dla następnego kroku. StateExtent odcina nieużywaną część bufora roboczego większego niż bieżący blok. To kanały danych; nie oznaczają koloru ani przezroczystości terenu.</p>
+    <p>Technika Flow rozstrzyga pojedynczy kierunek przepływu. Technika Reset zachowuje maskę, odejmuje jedną jednostkę mokremu na początku kroku wokselowi bez udanego odpływu, a następnie ustawia B = G oraz A = 7 − G z końcowej wilgotności. Woda odebrana przez początkowo Dry nie wsiąka w tym samym kroku. StateExtent odcina nieużywaną część bufora roboczego większego niż bieżący blok. To kanały danych; nie oznaczają koloru ani przezroczystości terenu.</p>
   </template>
   <template id="operation-camera">
     <p><strong>TerrainCamera utrzymuje rzut ortograficzny i nachylenie 45°.</strong> Początkowy azymut wynosi 45°, a skala 10 px na jednostkę świata.</p>
@@ -194,11 +195,11 @@ dotnet run --project LandMaster.Tests</code></pre>
     <p>TerrainStreamingTests sprawdza tworzenie na żądanie i przygotowanie partii, ponowne użycie, usuwanie i identyczne pełne dane terenu po odtworzeniu. Długa trasa nie zwiększa liczby zachowanych sektorów. Promienie odtworzone z projekcji kontrolują obszar z marginesem i głębokość na obu skrajnych wysokościach, po obrocie, oddaleniu i zmianie proporcji okna.</p>
     <h3>Sterowanie — 8 przypadków</h3>
     <p>Przesuwanie w pikselach po obrocie i zoomie, ruch poza początkową mapę, zachowanie celu podczas orbitowania, granice zoomu, klawiatura, przyciski myszy, reset fokusu, przejęcie wejścia przez UI oraz delty gestów niezależne od czasu klatki.</p>
-    <h3>Symulacja GPU — 10 przypadków po dodaniu --gpu</h3>
+    <h3>Symulacja GPU — 11 przypadków po dodaniu --gpu</h3>
     <pre><code>dotnet run --project LandMaster.Tests -c Release -- --gpu</code></pre>
-    <p>Wymaga skompilowanego zasobu Effects/MoistureFlow.xnb w wyjściu projektu desktopowego; wybierany jest najnowszy plik z Debug lub Release. Małe okno Game tworzy rzeczywiste urządzenie GPU. Testy obejmują pojedyncze transfery, priorytet kierunków, pełnych odbiorców, suche komórki, konkurencję o pojemność, brak kaskady i stałe budżety początku kroku, osiem granic sektorów, krawędzie i narożniki bloków, niezależność od kolejności sektorów, zamknięty brzeg, kolejne kroki oraz usunięcie i odtworzenie wilgotności. Sprawdzają też sumę wody, stałość maski R, zakres G oraz reset B = G, A = 7 − G.</p>
+    <p>Wymaga skompilowanego zasobu Effects/MoistureFlow.xnb w wyjściu projektu desktopowego; wybierany jest najnowszy plik z Debug lub Release. Małe okno Game tworzy rzeczywiste urządzenie GPU. Testy obejmują pojedyncze transfery, priorytet kierunków, pełnych odbiorców, suche komórki, konkurencję o pojemność, brak kaskady i stałe budżety początku kroku, osiem granic sektorów, krawędzie i narożniki bloków, niezależność od kolejności sektorów, zamknięty brzeg, kolejne kroki, wsiąkanie oraz usunięcie i odtworzenie wilgotności. Sprawdzają też sumę wody pomniejszoną o oczekiwane wsiąkanie, stałość maski R, zakres G oraz reset B = G, A = 7 − G.</p>
     <h3>Kontrola urządzenia i obrazu</h3>
-    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy gesty macOS, sterowanie w działającej grze, relief, szwy oraz wczytywanie terenu po długim przesunięciu, obrocie i oddaleniu. Powrót do wcześniejszego miejsca powinien pokazać te same wzgórza i podłoże oraz wilgotność zapisaną przy opuszczaniu aktywnego obszaru. Należy sprawdzić pełny wzór wilgotności 8 × 8 wewnątrz pojedynczego woksela, jego ostrość i stabilność przy ruchu kamery oraz ignorowanie FloraKind. Domyślny zestaw nie tworzy GPU; opcja --gpu uruchamia osobno dziesięć testów efektu symulacji. Wizualizację terenu nadal należy sprawdzić w grze.</p>
+    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy gesty macOS, sterowanie w działającej grze, relief, szwy oraz wczytywanie terenu po długim przesunięciu, obrocie i oddaleniu. Powrót do wcześniejszego miejsca powinien pokazać te same wzgórza i podłoże oraz wilgotność zapisaną przy opuszczaniu aktywnego obszaru. Należy sprawdzić pełny wzór wilgotności 8 × 8 wewnątrz pojedynczego woksela, jego ostrość i stabilność przy ruchu kamery oraz ignorowanie FloraKind. Domyślny zestaw nie tworzy GPU; opcja --gpu uruchamia osobno jedenaście testów efektu symulacji. Wizualizację terenu nadal należy sprawdzić w grze.</p>
   </template>
   <template id="operation-controller">
     <p><strong>CameraController przekłada migawkę CameraInput na ruch kamery.</strong> Lewy przycisk i przeciąganie jednym palcem pozostają dla akcji gry.</p>
@@ -279,8 +280,8 @@ dotnet run --project LandMaster.Tests</code></pre>
       [{"path": "LandMaster.Game/Graphics/TerrainRenderer.cs", "line": 10}], "class"
     ],
     [
-      "simulation", "MoistureSimulation", "graphics", "Oblicza synchroniczny krok wilgotności aktywnych sektorów.",
-      "Step dzieli obszar na bloki do 8 × 8 sektorów, zakotwiczone w najmniejszych aktywnych X/Y. Najpierw tworzy wszystkie migawki GPU początku kroku z marginesem ośmiu komórek. Każdy blok wykonuje osiem przebiegów NW–SE, zamieniając migawkę i wspólny bufor roboczy do 528 × 528. Początkowa woda i pojemność ograniczają transfery. Wynik bloku jest przycinany bezpośrednio do tekstur sektorów, a inne bloki nadal używają wcześniejszych migawek. Przepływ przekracza aktywne krawędzie i narożniki; luki i brakujący sąsiad są zamknięte. Klasa posiada migawki GPU, bufor roboczy i SpriteBatch; efekt oraz stany sektorów pożycza.",
+      "simulation", "MoistureSimulation", "graphics", "Oblicza przepływ i wsiąkanie w aktywnych sektorach.",
+      "Step dzieli obszar na bloki do 8 × 8 sektorów, zakotwiczone w najmniejszych aktywnych X/Y. Najpierw tworzy wszystkie migawki GPU początku kroku z marginesem ośmiu komórek. Każdy blok wykonuje osiem przebiegów NW–SE, zamieniając migawkę i wspólny bufor roboczy do 528 × 528. Początkowa woda i pojemność ograniczają transfery. Po ośmiu kierunkach mokry na starcie woksel bez udanego odpływu traci jedną jednostkę do gruntu. Udany odpływ wyłącza dodatkowy ubytek, a początkowo Dry nie traci nowo przyjętej wody. Wynik bloku jest przycinany bezpośrednio do tekstur sektorów, a inne bloki nadal używają wcześniejszych migawek. Przepływ przekracza aktywne krawędzie i narożniki; luki i brakujący sąsiad są zamknięte. Klasa posiada migawki GPU, bufor roboczy i SpriteBatch; efekt oraz stany sektorów pożycza.",
       [{"path": "LandMaster.Game/Graphics/MoistureSimulation.cs", "line": 13}], "class"
     ],
     [
@@ -289,9 +290,9 @@ dotnet run --project LandMaster.Tests</code></pre>
       [{"path": "LandMaster.Game/Graphics/SectorMoisture.cs", "line": 10}], "class"
     ],
     [
-      "moistureShader", "MoistureFlow.fx", "assets", "Przelicza przepływ i budżety bez renderowania terenu.",
-      "Efekt pikselowy używa projekcji SpriteBatch. Flow obsługuje jeden kierunek: maska R dopuszcza niższego sąsiada, B ogranicza oddawanie do początkowej wody, a A przyjmowanie do początkowej pojemności. G przechowuje bieżącą wilgotność. StateExtent odcina nieużywaną część większego bufora roboczego. Jedna transakcja przenosi jedną jednostkę i zachowuje masę. Reset ustawia B = G oraz A = 7 − G. Kanały są danymi bajtowymi, kopiowanymi z Opaque i PointClamp, bez mipmap i MSAA.",
-      [{"path": "LandMaster.Game/Content/Effects/MoistureFlow.fx", "line": 56}], "shader"
+      "moistureShader", "MoistureFlow.fx", "assets", "Przelicza przepływ, wsiąkanie i budżety GPU.",
+      "Efekt pikselowy używa projekcji SpriteBatch. Flow obsługuje jeden kierunek: maska R dopuszcza niższego sąsiada, B ogranicza oddawanie do początkowej wody, a A przyjmowanie do początkowej pojemności. G przechowuje bieżącą wilgotność. StateExtent odcina nieużywaną część większego bufora roboczego. Transfer przenosi jedną jednostkę i zachowuje ilość wody. Reset odejmuje jedną jednostkę, jeśli woksel był mokry na początku kroku i nic nie oddał; nie usuwa nowej wody z początkowo Dry. Następnie ustawia B = G oraz A = 7 − G z końcowego poziomu. Kanały są danymi bajtowymi, kopiowanymi z Opaque i PointClamp, bez mipmap i MSAA.",
+      [{"path": "LandMaster.Game/Content/Effects/MoistureFlow.fx", "line": 62}], "shader"
     ],
     [
       "camera", "TerrainCamera", "graphics", "Steruje widokiem i wyznacza potrzebne sektory.",
@@ -325,12 +326,12 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "tests", "Program testów", "tests", "Uruchamia 27 przypadków regresji bez GPU.",
-      "Osiem przypadków obejmuje generator, dane i maski spływu, sześć TerrainViewTests geometrię oraz pakowanie tekstury, pięć TerrainStreamingTests wczytywanie oraz zasięg sektorów, a osiem CameraControlTests sterowanie. Opcja --gpu uruchamia dodatkowo dziesięć testów rzeczywistego efektu wilgotności. Błąd daje niezerowy kod procesu. Rzeczywiste gesty AppKit i shader wizualizacji wymagają osobnego sprawdzenia.",
+      "Osiem przypadków obejmuje generator, dane i maski spływu, sześć TerrainViewTests geometrię oraz pakowanie tekstury, pięć TerrainStreamingTests wczytywanie oraz zasięg sektorów, a osiem CameraControlTests sterowanie. Opcja --gpu uruchamia dodatkowo jedenaście testów rzeczywistego efektu wilgotności. Błąd daje niezerowy kod procesu. Rzeczywiste gesty AppKit i shader wizualizacji wymagają osobnego sprawdzenia.",
       [{"path": "LandMaster.Tests/Program.cs", "line": 7}], "entry"
     ],
     [
-      "gpuTests", "MoistureSimulationTests", "tests", "Uruchamia 10 przypadków rzeczywistej symulacji GPU.",
-      "Opcja --gpu tworzy małe okno Game i ładuje najnowszy desktopowy MoistureFlow.xnb z Debug lub Release. Przypadki obejmują transfery, priorytet kierunków, pełnych odbiorców, suche komórki, konkurencję o pojemność, zakaz kaskady i stałe budżety początku kroku. Sprawdzają osiem granic sektorów, krawędzie i narożniki bloków, niezależność od kolejności sektorów, ujemne współrzędne, zamknięty brzeg, zachowanie masy przez kolejne kroki oraz dwukrotne odtworzenie migawki po usunięciu. Każdy syntetyczny krok weryfikuje sumę wody, stałość R, zakres G i reset B/A. Niezaliczenie daje niezerowy kod procesu.",
+      "gpuTests", "MoistureSimulationTests", "tests", "Uruchamia 11 przypadków rzeczywistej symulacji GPU.",
+      "Opcja --gpu tworzy małe okno Game i ładuje najnowszy desktopowy MoistureFlow.xnb z Debug lub Release. Przypadki obejmują transfery, priorytet kierunków, pełnych odbiorców, suche komórki, konkurencję o pojemność, zakaz kaskady i stałe budżety początku kroku. Sprawdzają osiem granic sektorów, krawędzie i narożniki bloków, niezależność od kolejności sektorów, ujemne współrzędne, zamknięty brzeg, bilans przepływu i wsiąkania przez kolejne kroki oraz dwukrotne odtworzenie migawki po usunięciu. Każdy syntetyczny krok weryfikuje sumę wody z uwzględnieniem oczekiwanych ubytków, stałość R, zakres G i reset B/A. Niezaliczenie daje niezerowy kod procesu.",
       [{"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 13}], "class"
     ],
     [
@@ -431,8 +432,8 @@ dotnet run --project LandMaster.Tests</code></pre>
     ["simulation", "moistureShader", "use", "wybiera techniki przepływu i resetu", {"path": "LandMaster.Game/Graphics/MoistureSimulation.cs", "line": 41, "excerpt": "_flowTechnique = effect.Techniques[\"Flow\"];\n        _resetTechnique = effect.Techniques[\"Reset\"];"}, "simulation"],
     ["content", "moistureShader", "use", "kompiluje efekt obliczeniowy do XNB", {"path": "LandMaster.Game/Content/Content.mgcb", "line": 18, "excerpt": "/build:Effects/MoistureFlow.fx"}, "validation"],
     ["tests", "gpuTests", "use", "dodaje testy GPU po opcji --gpu", {"path": "LandMaster.Tests/Program.cs", "line": 38, "excerpt": "failures += MoistureSimulationTests.RunCases();"}, "validation"],
-    ["gpuTests", "simulation", "own", "sprawdza rzeczywiste kroki efektu GPU", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 69, "excerpt": "using var simulation = new MoistureSimulation(GraphicsDevice, effect);"}, "validation"],
-    ["gpuTests", "sectorMoisture", "own", "sprawdza usunięcie i odtworzenie zmienionej wilgotności", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 269, "excerpt": "using var moisture = new SectorMoisture(GraphicsDevice);"}, "validation"],
+    ["gpuTests", "simulation", "own", "sprawdza rzeczywiste kroki efektu GPU", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 70, "excerpt": "using var simulation = new MoistureSimulation(GraphicsDevice, effect);"}, "validation"],
+    ["gpuTests", "sectorMoisture", "own", "sprawdza usunięcie i odtworzenie zmienionej wilgotności", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 334, "excerpt": "using var moisture = new SectorMoisture(GraphicsDevice);"}, "validation"],
     ["gpuTests", "moistureShader", "own", "ładuje skompilowany efekt przepływu", {"path": "LandMaster.Tests/MoistureSimulationTests.cs", "line": 50, "excerpt": "Effect effect = Content.Load<Effect>(\"Effects/MoistureFlow\");"}, "validation"]
   ],
   "views": [
@@ -458,7 +459,7 @@ dotnet run --project LandMaster.Tests</code></pre>
     },
     {
       "id": "simulation", "title": "Symulacja wilgotności",
-      "description": "Co sekundę GPU przenosi wodę do niższych sąsiadów. Stan nieaktywnych sektorów jest zachowany w RAM i wznawiany po powrocie.",
+      "description": "Co sekundę GPU przenosi wodę do niższych sąsiadów; komórki mokre na początku kroku i bez udanego odpływu tracą jednostkę do gruntu. Stan nieaktywnych sektorów jest zachowany w RAM i wznawiany po powrocie.",
       "columns": [["scene", "renderer", "map", "sector"], ["sectorMoisture", "simulation"], ["moistureShader", "shader", "mesh"]]
     },
     {
@@ -468,7 +469,7 @@ dotnet run --project LandMaster.Tests</code></pre>
     },
     {
       "id": "validation", "title": "Testy i zasoby",
-      "description": "27 testów bez GPU obejmuje pełne dane, pakowanie tekstury, ciągłość sektorów, wczytywanie, zasięg widoku i sterowanie. Opcja --gpu dodaje 10 testów przepływu i zapisanej wilgotności. MGCB kompiluje osobne efekty wizualizacji oraz symulacji.",
+      "description": "27 testów bez GPU obejmuje pełne dane, pakowanie tekstury, ciągłość sektorów, wczytywanie, zasięg widoku i sterowanie. Opcja --gpu dodaje 11 testów przepływu, wsiąkania i zapisanej wilgotności. MGCB kompiluje osobne efekty wizualizacji oraz symulacji.",
       "columns": [["tests", "viewTests", "streamingTests", "controlTests", "gpuTests", "content"], ["generator", "sector", "shader", "moistureShader", "controller", "simulation"], ["map", "camera", "mesh", "sectorMoisture"]]
     }
   ]
