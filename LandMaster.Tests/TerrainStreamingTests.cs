@@ -11,8 +11,8 @@ internal static class TerrainStreamingTests
     public static (string Name, Action Run)[] Cases { get; } = new (string Name, Action Run)[]
     {
         ("Sectors load lazily and survive reuse within the retained area", SectorCache),
-        ("Preparing small and large regions reuses sectors and preserves global heights", PrepareSectors),
-        ("Evicted sectors regenerate identical heights and shared borders", SectorRegeneration),
+        ("Preparing small and large regions reuses sectors and preserves global tile data", PrepareSectors),
+        ("Evicted sectors regenerate identical tile data and shared borders", SectorRegeneration),
         ("Long exploration keeps the resident sector count bounded", BoundedResidency),
         ("Streamed bounds and depth cover visible terrain after every camera change", VisibleCoverage)
     };
@@ -50,13 +50,13 @@ internal static class TerrainStreamingTests
         {
             for (int x = 0; x <= TerrainSector.Size; x++)
             {
-                Check(original.GetHeight(x, y) == restored.GetHeight(x, y),
-                    $"Regeneration changed height at local ({x}, {y}).");
+                Check(original.GetTile(x, y).Equals(restored.GetTile(x, y)),
+                    $"Regeneration changed tile data at local ({x}, {y}).");
             }
 
-            Check(restored.GetHeight(TerrainSector.Size, y) == east.GetHeight(0, y),
+            Check(restored.GetTile(TerrainSector.Size, y).Equals(east.GetTile(0, y)),
                 "A regenerated east border must match the neighboring sector.");
-            Check(restored.GetHeight(y, TerrainSector.Size) == south.GetHeight(y, 0),
+            Check(restored.GetTile(y, TerrainSector.Size).Equals(south.GetTile(y, 0)),
                 "A regenerated south border must match the neighboring sector.");
         }
     }
@@ -79,6 +79,7 @@ internal static class TerrainStreamingTests
                 for (int sectorX = bounds.Left; sectorX < bounds.Right; sectorX++)
                 {
                     TerrainSector sector = map.GetSector(sectorX, sectorY);
+                    var expectedSector = new TerrainSector(sectorX, sectorY, generator);
                     for (int y = 0; y <= TerrainSector.Size; y++)
                     {
                         for (int x = 0; x <= TerrainSector.Size; x++)
@@ -87,6 +88,8 @@ internal static class TerrainStreamingTests
                             int worldY = sectorY * TerrainSector.Size + y;
                             Check(sector.GetHeight(x, y) == generator.GetHeight(worldX, worldY),
                                 $"Preparing a region changed global height at ({worldX}, {worldY}).");
+                            Check(sector.GetTile(x, y).Equals(expectedSector.GetTile(x, y)),
+                                $"Preparing a region changed global tile data at ({worldX}, {worldY}).");
                         }
                     }
                 }

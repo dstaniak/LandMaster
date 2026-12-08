@@ -2,8 +2,9 @@
 
 A sandbox simulation built with MonoGame. The demo generates terrain sectors
 as the view moves, through an orthographic camera with 45-degree elevation
-and an initial 45-degree azimuth in a resizable 1280 by 720 window. Low ground
-is dark green; higher ground rises geometrically and becomes lighter in color.
+and an initial 45-degree azimuth in a resizable 1280 by 720 window. Sand is
+yellow-orange, clay is brown and soil is nearly black. Higher ground rises
+geometrically and becomes brighter; moisture adds blue Bayer-dithered cells.
 
 ## Run
 
@@ -57,7 +58,8 @@ loaded area covers the viewport at every possible terrain height, with one
 extra sector around it. Its size depends on the view, rotation and zoom,
 rather than a fixed map boundary. Each sector stores normalized float heights
 for 65 by 65 vertices, including its shared right and bottom edges, and uses
-a 64 by 64 height texture with one pixel per voxel.
+a 64 by 64 data texture with one pixel per voxel. RGBA stores the quantized
+height and raw moisture, subsoil and flora enum values, respectively.
 
 The initial camera scale is 10 pixels per world unit. At its initial 45-degree
 elevation and azimuth, a flat voxel projects to a diamond about 14.14 by 10
@@ -70,20 +72,28 @@ Six seeded sine waves use both world coordinates to form hills and valleys.
 The initial wavelength is 128 voxels (two sectors), with a random variation of
 15% on each axis. Wavelength and amplitude halve with each successive octave.
 Shared wave parameters and normalization keep the terrain continuous across
-sector boundaries, including negative coordinates. Each sector mesh and height
+sector boundaries, including negative coordinates. Each sector mesh and data
 texture are uploaded when that sector enters the loaded area. Existing sectors
 are reused; distant CPU data and GPU resources are released. A batch of four
 or more missing sectors computes its heights in parallel; the game thread
 waits for the batch, updates the cache and uploads GPU resources. Smaller
 batches are generated directly on the game thread. The retained seed
-and generator reproduce identical heights when a sector is loaded again. The
+and generator reproduce identical tile data when a sector is loaded again. The
 mesh is a continuous surface with one cell per voxel, using 32 world units for
 the full normalized height range.
 
-A vertex shader projects this surface through the camera. A pixel shader maps
-height to color, with every RGB component increasing as the height increases.
-Colors are rounded to exact RGB8 levels to avoid spatial dithering, while point
-sampling and disabled multisampling preserve sharp voxel colors and edges.
+For this preview, three equal-width subsoil zones repeat every 192 voxels,
+with their order shuffled by the world seed. Each 192 by 192 region has two
+random puddles per subsoil, chosen at lower and higher elevations. Moisture
+decreases from Full at the center to Dry at the rim. Puddles regenerate from
+the seed and region coordinates, independently of sector loading order.
+
+A vertex shader projects this surface through the camera. A pixel shader
+selects the subsoil color and scales its brightness with height. An 8 by 8
+Bayer pattern replaces cells with blue according to moisture level (0 to 7).
+The pattern stays attached to terrain cells as the camera moves. Flora is
+ignored. Output is opaque and rounded to exact RGB8 levels. Point sampling,
+no mipmaps and disabled multisampling preserve sharp moisture cells and edges.
 A depth buffer hides terrain behind nearer slopes. Each sector uses one draw
 call and all sectors share the same index buffer. Camera revisions and viewport
 changes update the projection uniform and the required sector rectangle. Only
@@ -113,9 +123,11 @@ dotnet build LandMaster.slnx -c Release
 dotnet run --project LandMaster.Tests
 ```
 
-The 24 regression cases check seed reproducibility, height range and variation,
+The 26 regression cases check seed reproducibility, height range and variation,
 global sector coordinates, negative coordinates, sector reuse and deterministic
-regeneration after eviction, including parallel batch preparation. View tests
+regeneration after eviction, including parallel batch preparation. They also
+check subsoil proportions, moisture levels, puddle elevations and RGBA packing.
+View tests
 cover the 45-degree camera, fixed pixel scale, visible-sector coverage and depth
 after rotation, zoom and resizing,
 matching sector edges, local texture coordinates and valid triangle indices.
@@ -123,7 +135,8 @@ Control tests cover unrestricted camera-relative panning, orbiting, zoom bounds,
 keyboard and button mappings, gesture deltas, UI capture and focus resets.
 
 For a visual smoke check, confirm the oblique terrain surface, lighter hills,
-distinct voxel colors and continuous sector boundaries. Travel beyond the
+three subsoil colors, crisp blue moisture cells and continuous sector boundaries.
+Check that puddle centers are wetter than their rims. Travel beyond the
 original area in all directions, then return and confirm the same hills. Zoom
 out and rotate to reveal more sectors, checking for gaps at screen edges.
 Resize the window and confirm that voxel size stays fixed at the selected zoom.

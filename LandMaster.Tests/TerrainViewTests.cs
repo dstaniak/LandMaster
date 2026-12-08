@@ -16,6 +16,7 @@ internal static class TerrainViewTests
         ("Camera preserves voxel pixel scale across map sizes and viewports", CameraScale),
         ("Adjacent sector meshes share geometry across all world quadrants", SharedEdges),
         ("Sector textures map one local texel to every world cell", SectorTextureCoordinates),
+        ("Sector data textures preserve every tile channel without premultiplication", SectorDataPixels),
         ("Sector triangles stay in bounds with consistent winding", TriangleIndices)
     };
 
@@ -150,6 +151,33 @@ internal static class TerrainViewTests
                     Near(position.Y * TerrainSector.Size + y, corner.Position.Z, "Global cell Z");
                     Near(1, opposite.Position.X - corner.Position.X, "Full voxel width");
                     Near(1, opposite.Position.Z - corner.Position.Z, "Full voxel length");
+                }
+            }
+        }
+    }
+
+    private static void SectorDataPixels()
+    {
+        var map = new TerrainMap(42);
+        foreach (Point position in new[] { new Point(0, 0), new Point(1, 1), new Point(-2, -3) })
+        {
+            TerrainSector sector = map.GetSector(position.X, position.Y);
+            Color[] pixels = TerrainMesh.CreateDataPixels(sector);
+            Check(pixels.Length == TerrainSector.Size * TerrainSector.Size,
+                "Only visible cells, without shared vertex borders, belong in the texture.");
+
+            for (int y = 0; y < TerrainSector.Size; y++)
+            {
+                for (int x = 0; x < TerrainSector.Size; x++)
+                {
+                    TerrainSector.TerrainTile tile = sector.GetTile(x, y);
+                    Color pixel = pixels[y * TerrainSector.Size + x];
+                    Check(MathF.Abs(pixel.R - tile.Height * 255f) <= 0.5f,
+                        "The red channel must retain height to the nearest byte.");
+                    Check(pixel.G == (byte)tile.Moisture && pixel.B == (byte)tile.SubsoilKind,
+                        "Moisture and subsoil must retain raw enum values in green and blue.");
+                    Check(pixel.A == (byte)tile.FloraKind,
+                        "Alpha stores flora, not opacity; zero alpha must not erase the other channels.");
                 }
             }
         }
