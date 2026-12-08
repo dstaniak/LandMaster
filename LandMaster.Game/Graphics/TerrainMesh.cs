@@ -135,4 +135,19 @@ internal sealed class TerrainMesh : IDisposable
 
         return pixels;
     }
+
+    private static Color[] CreateDataPixels(TerrainSector sector)
+    {
+        var pixels = new Color[TerrainSector.Size * TerrainSector.Size];
+        for (int y = 0; y < TerrainSector.Size; ++y)
+            for (int x = 0; x < TerrainSector.Size; ++x)
+            {
+                var tile = sector.GetTile(x, y);
+                byte r = (byte)MathF.Round(tile.Height);
+                byte g = (byte)tile.Moisture;
+                byte b = (byte)tile.SubsoilKind;
+                byte a = (byte)tile.FloraKind;
+            }
+        return pixels;
+    }
 }
