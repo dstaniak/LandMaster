@@ -10,10 +10,21 @@
 float4x4 ViewProjection;
 float SectorSize;
 Texture2D DataTexture;
+Texture2D MoistureTexture;
 
 sampler2D DataSampler : register(s0) = sampler_state
 {
     Texture = <DataTexture>;
+    MinFilter = Point;
+    MagFilter = Point;
+    MipFilter = Point;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+sampler2D MoistureSampler : register(s1) = sampler_state
+{
+    Texture = <MoistureTexture>;
     MinFilter = Point;
     MagFilter = Point;
     MipFilter = Point;
@@ -70,7 +81,8 @@ float4 MainPS(VertexShaderOutput input) : COLOR
     // R is normalized height; G/B/A store moisture, subsoil and flora IDs / 255.
     float4 data = tex2D(DataSampler, input.TextureCoordinates);
     float kind = floor(data.b * 255.0 + 0.5);
-    float moisture = floor(data.g * 255.0 + 0.5) / 7.0;
+    float level = tex2D(MoistureSampler, input.TextureCoordinates).g;
+    float moisture = floor(level * 255.0 + 0.5) / 7.0;
     // Each voxel has one moisture value and its own complete 8x8 pattern.
     float2 voxelUV = frac(input.TextureCoordinates * SectorSize);
     float2 bayerIndex = floor(voxelUV * 8.0);

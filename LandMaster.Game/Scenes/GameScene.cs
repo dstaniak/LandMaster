@@ -29,7 +29,8 @@ internal sealed class GameScene : Scene
         var camera = new TerrainCamera(InitialTerrainWidth, InitialTerrainHeight,
             TerrainMesh.HeightScale, focusHeight);
         Effect effect = Content.Load<Effect>("Effects/TerrainHeight");
-        _terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect, camera);
+        Effect moistureEffect = Content.Load<Effect>("Effects/MoistureFlow");
+        _terrainRenderer = new TerrainRenderer(Core.GraphicsDevice, terrain, effect, camera, moistureEffect);
         try
         {
             _cameraController = new CameraController(_terrainRenderer.Camera);
@@ -78,6 +79,7 @@ internal sealed class GameScene : Scene
         var input = new CameraInput(keyboard, Core.Input.Mouse.CurrentState,
             pan, rotation, gestures.ZoomLog, !Core.DebugWantsKeyboard, pointerEnabled);
         _cameraController.Update(input, (float)gameTime.ElapsedGameTime.TotalSeconds);
+        _terrainRenderer?.Update(gameTime.ElapsedGameTime);
     }
 
     public override void Draw(GameTime gameTime)

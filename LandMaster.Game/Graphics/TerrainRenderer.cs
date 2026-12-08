@@ -9,11 +9,15 @@ namespace LandMaster.Graphics;
 /// <summary>Owns GPU sectors around the current view and releases those left behind.</summary>
 internal sealed class TerrainRenderer : IDisposable
 {
+    private static readonly TimeSpan MoistureInterval = TimeSpan.FromSeconds(1);
     private readonly GraphicsDevice _graphicsDevice;
     private readonly Effect _effect;
     private readonly IndexBuffer _indexBuffer;
     private readonly Dictionary<Point, TerrainMesh> _meshes = new();
     private readonly RasterizerState _rasterizer;
+    private readonly SectorMoisture _moisture;
+    private readonly MoistureSimulation _simulation;
+    private TimeSpan _elapsedMoistureTime;
     private Rectangle _residentBounds;
     private Point _viewportSize;
     private uint _cameraRevision;
@@ -23,12 +27,13 @@ internal sealed class TerrainRenderer : IDisposable
     public TerrainCamera Camera { get; }
 
     public TerrainRenderer(GraphicsDevice graphicsDevice, TerrainMap terrain,
-        Effect effect, TerrainCamera camera)
+        Effect effect, TerrainCamera camera, Effect moistureEffect)
     {
         ArgumentNullException.ThrowIfNull(graphicsDevice);
         ArgumentNullException.ThrowIfNull(terrain);
         ArgumentNullException.ThrowIfNull(effect);
         ArgumentNullException.ThrowIfNull(camera);
+        ArgumentNullException.ThrowIfNull(moistureEffect);
 
         Terrain = terrain;
         Camera = camera;
@@ -41,39 +46,50 @@ internal sealed class TerrainRenderer : IDisposable
         try
         {
             _indexBuffer.SetData(indices);
+            _rasterizer = new RasterizerState
+            {
+                CullMode = CullMode.None,
+                MultiSampleAntiAlias = false
+            };
+            _moisture = new SectorMoisture(graphicsDevice);
+            _simulation = new MoistureSimulation(graphicsDevice, moistureEffect);
         }
         catch
         {
+            _rasterizer?.Dispose();
+            _moisture?.Dispose();
             _indexBuffer.Dispose();
             throw;
         }
+    }
 
-        _rasterizer = new RasterizerState
+    public void Update(TimeSpan elapsed)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _elapsedMoistureTime += elapsed;
+        if (_elapsedMoistureTime < MoistureInterval)
         {
-            CullMode = CullMode.None,
-            MultiSampleAntiAlias = false
-        };
+            return;
+        }
+
+        PrepareView();
+        while (_elapsedMoistureTime >= MoistureInterval)
+        {
+            _moisture.Step(_simulation);
+            _elapsedMoistureTime -= MoistureInterval;
+        }
     }
 
     public void Draw()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        Point viewportSize = _graphicsDevice.Viewport.Bounds.Size;
-        if (_viewportSize != viewportSize || _cameraRevision != Camera.Revision)
-        {
-            UpdateSectors(Camera.GetVisibleSectorBounds(viewportSize.X, viewportSize.Y));
-            _effect.Parameters["ViewProjection"].SetValue(
-                Camera.GetViewProjection(viewportSize.X, viewportSize.Y));
-            _viewportSize = viewportSize;
-            _cameraRevision = Camera.Revision;
-        }
-
+        PrepareView();
         _graphicsDevice.BlendState = BlendState.Opaque;
         _graphicsDevice.DepthStencilState = DepthStencilState.Default;
         _graphicsDevice.RasterizerState = _rasterizer;
-        foreach (TerrainMesh mesh in _meshes.Values)
+        foreach ((Point position, TerrainMesh mesh) in _meshes)
         {
-            mesh.Draw(_indexBuffer, _effect);
+            mesh.Draw(_indexBuffer, _effect, _moisture.Textures[position]);
         }
     }
 
@@ -92,9 +108,26 @@ internal sealed class TerrainRenderer : IDisposable
         }
 
         _meshes.Clear();
+        _simulation.Dispose();
+        _moisture.Dispose();
         _indexBuffer.Dispose();
         _rasterizer.Dispose();
         _disposed = true;
+    }
+
+    private void PrepareView()
+    {
+        Point viewportSize = _graphicsDevice.Viewport.Bounds.Size;
+        if (_viewportSize == viewportSize && _cameraRevision == Camera.Revision)
+        {
+            return;
+        }
+
+        UpdateSectors(Camera.GetVisibleSectorBounds(viewportSize.X, viewportSize.Y));
+        _effect.Parameters["ViewProjection"].SetValue(
+            Camera.GetViewProjection(viewportSize.X, viewportSize.Y));
+        _viewportSize = viewportSize;
+        _cameraRevision = Camera.Revision;
     }
 
     private void UpdateSectors(Rectangle bounds)
@@ -115,12 +148,13 @@ internal sealed class TerrainRenderer : IDisposable
 
         foreach (Point position in obsolete)
         {
+            _moisture.Deactivate(position, Terrain.GetSector(position.X, position.Y));
             _meshes[position].Dispose();
             _meshes.Remove(position);
         }
 
-        // Procedural sectors can be recreated from the same world seed.
-        // Evict both copies so exploration cannot grow CPU or GPU memory forever.
+        // The procedural seed restores geometry; moisture snapshots restore the
+        // changed levels when a previously simulated sector becomes active again.
         Terrain.RetainSectors(bounds);
         Terrain.PrepareSectors(bounds);
         for (int sectorY = bounds.Top; sectorY < bounds.Bottom; sectorY++)
@@ -135,6 +169,16 @@ internal sealed class TerrainRenderer : IDisposable
 
                 TerrainSector sector = Terrain.GetSector(sectorX, sectorY);
                 var mesh = new TerrainMesh(_graphicsDevice, sector, sectorX, sectorY);
+                try
+                {
+                    _moisture.Activate(position, sector);
+                }
+                catch
+                {
+                    mesh.Dispose();
+                    throw;
+                }
+
                 _meshes.Add(position, mesh);
             }
         }
