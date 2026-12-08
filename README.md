@@ -92,9 +92,11 @@ the seed and region coordinates, independently of sector loading order.
 A vertex shader projects this surface through the camera. A pixel shader
 selects the subsoil color and scales its brightness with height. A complete
 8 by 8 Bayer pattern repeats inside every voxel, using its local UV coordinates.
-Moisture levels 0 to 7 replace progressively more of the 64 pattern samples
-with blue, from zero for Dry to all 64 for Full. The pattern stays
-attached to each voxel as the camera moves. Flora is ignored. Output is opaque
+Moisture levels 0 to 7 select progressively more of the 64 pattern samples,
+from zero for Dry to all 64 for Full. Each selected sample mixes blue equally
+with the local subsoil color (50% opacity), then height scales its brightness.
+The pattern stays attached to each voxel as the camera moves. Flora is ignored.
+Output is opaque (alpha 1)
 and rounded to exact RGB8 levels. Point sampling, no mipmaps and disabled
 multisampling keep the moisture pattern sharp. A flat voxel initially projects
 to about 14 by 10 pixels. Zooming out makes some pattern details too small

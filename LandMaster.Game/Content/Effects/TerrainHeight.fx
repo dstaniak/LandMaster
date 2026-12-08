@@ -61,7 +61,7 @@ float GetMoistureThreshold(float2 bayerIndex)
     float2 middleBits = fmod(floor(bayerIndex / 2.0), 2.0);
     float2 highBits = fmod(floor(bayerIndex / 4.0), 2.0);
     float rank = 16.0 * Bayer2(lowBits) + 4.0 * Bayer2(middleBits) + Bayer2(highBits);
-    // Midpoints keep Dry completely dry and Full completely blue.
+    // Midpoints select no samples for Dry and all 64 for Full.
     return (rank + 0.5) / 64.0;
 }
 
@@ -74,9 +74,10 @@ float4 MainPS(VertexShaderOutput input) : COLOR
     // Each voxel has one moisture value and its own complete 8x8 pattern.
     float2 voxelUV = frac(input.TextureCoordinates * SectorSize);
     float2 bayerIndex = floor(voxelUV * 8.0);
-    float3 color = moisture >= GetMoistureThreshold(bayerIndex)
-        ? float3(0.12, 0.42, 0.90)
-        : GetSubsoilColor(kind);
+    float3 groundColor = GetSubsoilColor(kind);
+    float3 waterColor = float3(0.12, 0.42, 0.90);
+    float waterOpacity = moisture >= GetMoistureThreshold(bayerIndex) ? 0.5 : 0.0;
+    float3 color = lerp(groundColor, waterColor, waterOpacity);
     color *= lerp(0.35, 1.0, data.r);
     // Emit exact RGB8 levels instead of fractional colors that can be dithered.
     color = floor(color * 255.0 + 0.5) / 255.0;
