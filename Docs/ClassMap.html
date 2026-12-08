@@ -135,15 +135,15 @@
     <p>Dane są wysyłane podczas konstrukcji, gdy sektor trafia do obszaru widoku. Błąd tworzenia lub wysyłania zwalnia już przejęte zasoby. Draw() nie tworzy siatek ani nie wysyła ich ponownie.</p>
   </template>
   <template id="operation-shader">
-    <p><strong>TerrainHeight.fx przedstawia podłoże kolorem, wysokość jasnością, a wilgotność niebieskimi komórkami.</strong> Efekt jest kompilowany przez MGCB dla DesktopGL i ładowany przez scenę.</p>
+    <p><strong>TerrainHeight.fx przedstawia podłoże kolorem, wysokość jasnością, a wilgotność niebieskimi pikselami wewnątrz każdego woksela.</strong> Efekt jest kompilowany przez MGCB dla DesktopGL i ładowany przez scenę.</p>
     <ol class="operation-flow" aria-label="Etapy shadera">
       <li>MainVS<small>Mnoży pozycję przez ViewProjection i przekazuje UV.</small></li>
       <li>Odczyt danych<small>PointClamp pobiera DataTexture: R to wysokość, G to poziom wilgotności, B to rodzaj podłoża. Kanał A z FloraKind jest ignorowany.</small></li>
-      <li>Paleta podłoża<small>Sand jest żółtopomarańczowy, Clay brązowy, Soil niemal czarny z odrobiną szarości. Wysokość zwiększa jasność koloru.</small></li>
-      <li>Wilgotność<small>Poziom 0–7 wyznacza pokrycie niebieskimi komórkami według progów Bayera 8 × 8. Dry nie dodaje niebieskiego, Full pokrywa całą powierzchnię.</small></li>
+      <li>Paleta podłoża<small>Sand jest żółtopomarańczowy, Clay brązowy, Soil ciemnoszary z bazową jasnością 15%. Wysokość zwiększa jasność koloru.</small></li>
+      <li>Wilgotność<small>Pełny wzór Bayera 8 × 8 powtarza się wewnątrz każdego woksela według jego lokalnych UV. Poziom 0–7 wyznacza liczbę niebieskich próbek, od 0 dla Dry do 64 dla Full.</small></li>
       <li>Wyjście RGB8<small>Zaokrąglenie do dokładnych poziomów koloru, alfa = 1.</small></li>
     </ol>
-    <p>Wzór Bayera używa współrzędnych teksela terenu, więc przesuwa się i obraca razem z mapą. Bok sektora 64 jest wielokrotnością 8, co zachowuje ciągłość wzoru na granicach. PointClamp, brak mipmap i wyłączony multisampling nie rozmywają niebieskich komórek. Końcowe kolory są zaokrąglane do RGB8; alfa wynosi 1 niezależnie od FloraKind.</p>
+    <p>Wzór Bayera używa lokalnych UV wewnątrz woksela, więc przesuwa się i obraca razem z mapą. Każdy woksel zawiera cały wzór 8 × 8, również na granicach sektorów. PointClamp, brak mipmap i wyłączony multisampling zachowują ostre przejścia koloru. Początkowy rzut płaskiego woksela ma około 14 × 10 pikseli. Przy oddaleniu część punktów wzoru staje się mniejsza niż piksel ekranu. Końcowe kolory są zaokrąglane do RGB8; alfa wynosi 1 niezależnie od FloraKind.</p>
   </template>
   <template id="operation-tests">
     <p><strong>LandMaster.Tests uruchamia 26 przypadków regresji bez tworzenia urządzenia GPU.</strong> Niezaliczenie przypadku daje niezerowy kod zakończenia procesu.</p>
@@ -159,7 +159,7 @@ dotnet run --project LandMaster.Tests</code></pre>
     <h3>Sterowanie — 8 przypadków</h3>
     <p>Przesuwanie w pikselach po obrocie i zoomie, ruch poza początkową mapę, zachowanie celu podczas orbitowania, granice zoomu, klawiatura, przyciski myszy, reset fokusu, przejęcie wejścia przez UI oraz delty gestów niezależne od czasu klatki.</p>
     <h3>Kontrola urządzenia i obrazu</h3>
-    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy gesty macOS, sterowanie w działającej grze, relief, szwy oraz wczytywanie terenu po długim przesunięciu, obrocie i oddaleniu. Powrót do wcześniejszego miejsca powinien pokazać te same wzgórza, podłoże i kałuże. Należy sprawdzić ostrość i stabilność wzoru wilgotności przy ruchu kamery oraz ignorowanie FloraKind. Testy shaderów na GPU nie należą do tego zestawu.</p>
+    <p>Testy wejścia używają migawek i delt; nie symulują fizycznego touchpada ani kolejki zdarzeń AppKit. Osobno sprawdzamy gesty macOS, sterowanie w działającej grze, relief, szwy oraz wczytywanie terenu po długim przesunięciu, obrocie i oddaleniu. Powrót do wcześniejszego miejsca powinien pokazać te same wzgórza, podłoże i kałuże. Należy sprawdzić pełny wzór wilgotności 8 × 8 wewnątrz pojedynczego woksela, jego ostrość i stabilność przy ruchu kamery oraz ignorowanie FloraKind. Testy shaderów na GPU nie należą do tego zestawu.</p>
   </template>
   <template id="operation-controller">
     <p><strong>CameraController przekłada migawkę CameraInput na ruch kamery.</strong> Lewy przycisk i przeciąganie jednym palcem pozostają dla akcji gry.</p>
@@ -251,7 +251,7 @@ dotnet run --project LandMaster.Tests</code></pre>
     ],
     [
       "shader", "TerrainHeight.fx", "assets", "Wyświetla podłoże, jasność wysokości i wilgotność.",
-      "Shader wierzchołków stosuje ViewProjection. Shader pikseli odczytuje kanały DataTexture punktowo: podłoże wybiera żółtopomarańczowy Sand, brązowy Clay lub niemal czarny Soil, a wysokość zwiększa jasność. Moisture 0–7 steruje pokryciem niebieskimi komórkami według Bayera 8 × 8 we współrzędnych terenu. Wzór pozostaje stabilny podczas ruchu kamery i na granicach sektorów. Brak filtrowania liniowego i mipmap zachowuje ostre piksele. FloraKind jest ignorowane, wynik ma alfa = 1 i zaokrąglone RGB8.",
+      "Shader wierzchołków stosuje ViewProjection. Shader pikseli odczytuje kanały DataTexture punktowo: podłoże wybiera żółtopomarańczowy Sand, brązowy Clay lub ciemnoszary Soil z bazową jasnością 15%, a wysokość zwiększa jasność. Pełny wzór Bayera 8 × 8 powtarza się w każdym wokselu według lokalnych UV. Moisture 0–7 steruje liczbą niebieskich próbek, od 0 dla Dry do 64 dla Full. Wzór pozostaje stabilny podczas ruchu kamery i na granicach sektorów. PointClamp i brak mipmap zachowują ostre przejścia, lecz po oddaleniu drobne szczegóły przestają być rozróżnialne. FloraKind jest ignorowane, wynik ma alfa = 1 i zaokrąglone RGB8.",
       [{"path": "LandMaster.Game/Content/Effects/TerrainHeight.fx", "line": 87}], "shader"
     ],
     [
@@ -380,7 +380,7 @@ dotnet run --project LandMaster.Tests</code></pre>
     },
     {
       "id": "rendering", "title": "Renderowanie",
-      "description": "Widok wyznacza sektory z marginesem. Shader danych przedstawia podłoże, wysokość i niebieskie komórki wilgotności Bayera 8 × 8.",
+      "description": "Widok wyznacza sektory z marginesem. Shader danych przedstawia podłoże, wysokość i niebieskie piksele wilgotności Bayera 8 × 8 wewnątrz każdego woksela.",
       "columns": [["scene", "map", "sector"], ["renderer", "camera"], ["mesh", "shader"]]
     },
     {

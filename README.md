@@ -3,8 +3,9 @@
 A sandbox simulation built with MonoGame. The demo generates terrain sectors
 as the view moves, through an orthographic camera with 45-degree elevation
 and an initial 45-degree azimuth in a resizable 1280 by 720 window. Sand is
-yellow-orange, clay is brown and soil is nearly black. Higher ground rises
-geometrically and becomes brighter; moisture adds blue Bayer-dithered cells.
+yellow-orange, clay is brown and soil is dark neutral gray (base RGB 0.15).
+Higher ground rises geometrically and becomes brighter. Moisture adds blue
+Bayer-dithered pixels within each voxel.
 
 ## Run
 
@@ -89,11 +90,15 @@ decreases from Full at the center to Dry at the rim. Puddles regenerate from
 the seed and region coordinates, independently of sector loading order.
 
 A vertex shader projects this surface through the camera. A pixel shader
-selects the subsoil color and scales its brightness with height. An 8 by 8
-Bayer pattern replaces cells with blue according to moisture level (0 to 7).
-The pattern stays attached to terrain cells as the camera moves. Flora is
-ignored. Output is opaque and rounded to exact RGB8 levels. Point sampling,
-no mipmaps and disabled multisampling preserve sharp moisture cells and edges.
+selects the subsoil color and scales its brightness with height. A complete
+8 by 8 Bayer pattern repeats inside every voxel, using its local UV coordinates.
+Moisture levels 0 to 7 replace progressively more of the 64 pattern samples
+with blue, from zero for Dry to all 64 for Full. The pattern stays
+attached to each voxel as the camera moves. Flora is ignored. Output is opaque
+and rounded to exact RGB8 levels. Point sampling, no mipmaps and disabled
+multisampling keep the moisture pattern sharp. A flat voxel initially projects
+to about 14 by 10 pixels. Zooming out makes some pattern details too small
+to distinguish.
 A depth buffer hides terrain behind nearer slopes. Each sector uses one draw
 call and all sectors share the same index buffer. Camera revisions and viewport
 changes update the projection uniform and the required sector rectangle. Only
@@ -135,7 +140,8 @@ Control tests cover unrestricted camera-relative panning, orbiting, zoom bounds,
 keyboard and button mappings, gesture deltas, UI capture and focus resets.
 
 For a visual smoke check, confirm the oblique terrain surface, lighter hills,
-three subsoil colors, crisp blue moisture cells and continuous sector boundaries.
+three subsoil colors, crisp blue moisture patterns within individual voxels
+and continuous sector boundaries.
 Check that puddle centers are wetter than their rims. Travel beyond the
 original area in all directions, then return and confirm the same hills. Zoom
 out and rotate to reveal more sectors, checking for gaps at screen edges.

@@ -46,7 +46,7 @@ float3 GetSubsoilColor(float kind)
     {
         return float3(0.43, 0.24, 0.11);
     }
-    return float3(0.11, 0.105, 0.10);
+    return float3(0.15, 0.15, 0.15);
 }
 
 float Bayer2(float2 bit)
@@ -55,11 +55,11 @@ float Bayer2(float2 bit)
     return 2.0 * bit.x + 3.0 * bit.y - 4.0 * bit.x * bit.y;
 }
 
-float GetMoistureThreshold(float2 cell)
+float GetMoistureThreshold(float2 bayerIndex)
 {
-    float2 lowBits = fmod(cell, 2.0);
-    float2 middleBits = fmod(floor(cell / 2.0), 2.0);
-    float2 highBits = fmod(floor(cell / 4.0), 2.0);
+    float2 lowBits = fmod(bayerIndex, 2.0);
+    float2 middleBits = fmod(floor(bayerIndex / 2.0), 2.0);
+    float2 highBits = fmod(floor(bayerIndex / 4.0), 2.0);
     float rank = 16.0 * Bayer2(lowBits) + 4.0 * Bayer2(middleBits) + Bayer2(highBits);
     // Midpoints keep Dry completely dry and Full completely blue.
     return (rank + 0.5) / 64.0;
@@ -71,10 +71,10 @@ float4 MainPS(VertexShaderOutput input) : COLOR
     float4 data = tex2D(DataSampler, input.TextureCoordinates);
     float kind = floor(data.b * 255.0 + 0.5);
     float moisture = floor(data.g * 255.0 + 0.5) / 7.0;
-    float2 cell = min(floor(input.TextureCoordinates * SectorSize), SectorSize - 1.0);
-    // One Bayer sample per world cell, stable under camera motion. Sector size
-    // is a multiple of eight, so the pattern also continues across sector edges.
-    float3 color = moisture >= GetMoistureThreshold(cell)
+    // Each voxel has one moisture value and its own complete 8x8 pattern.
+    float2 voxelUV = frac(input.TextureCoordinates * SectorSize);
+    float2 bayerIndex = floor(voxelUV * 8.0);
+    float3 color = moisture >= GetMoistureThreshold(bayerIndex)
         ? float3(0.12, 0.42, 0.90)
         : GetSubsoilColor(kind);
     color *= lerp(0.35, 1.0, data.r);
