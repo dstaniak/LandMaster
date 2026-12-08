@@ -76,6 +76,19 @@ float GetMoistureThreshold(float2 bayerIndex)
     return (rank + 0.5) / 64.0;
 }
 
+float GetGridCoverage(float2 voxelPosition, float2 voxelUV)
+{
+    // Measure pixel size before frac wraps the coordinates at a voxel edge.
+    float2 dx = ddx(voxelPosition);
+    float2 dy = ddy(voxelPosition);
+    float2 voxelsPerPixel = max(sqrt(dx * dx + dy * dy), 0.00001);
+    float2 edgeDistance = min(voxelUV, 1.0 - voxelUV);
+    float2 coverage = saturate(1.0 - edgeDistance / voxelsPerPixel);
+    // Fade each axis as parallel lines go from eight to three pixels apart.
+    coverage *= 1.0 - smoothstep(1.0 / 8.0, 1.0 / 3.0, voxelsPerPixel);
+    return max(coverage.x, coverage.y);
+}
+
 float4 MainPS(VertexShaderOutput input) : COLOR
 {
     // R is normalized height; G/B/A store moisture, subsoil and flora IDs / 255.
@@ -84,13 +97,15 @@ float4 MainPS(VertexShaderOutput input) : COLOR
     float level = tex2D(MoistureSampler, input.TextureCoordinates).g;
     float moisture = floor(level * 255.0 + 0.5) / 7.0;
     // Each voxel has one moisture value and its own complete 8x8 pattern.
-    float2 voxelUV = frac(input.TextureCoordinates * SectorSize);
+    float2 voxelPosition = input.TextureCoordinates * SectorSize;
+    float2 voxelUV = frac(voxelPosition);
     float2 bayerIndex = floor(voxelUV * 8.0);
     float3 groundColor = GetSubsoilColor(kind);
     float3 waterColor = float3(0.12, 0.42, 0.90);
     float waterOpacity = moisture >= GetMoistureThreshold(bayerIndex) ? 0.5 : 0.0;
     float3 color = lerp(groundColor, waterColor, waterOpacity);
     color *= lerp(0.35, 1.0, data.r);
+    color = lerp(color, float3(0.80, 0.80, 0.80), 0.28 * GetGridCoverage(voxelPosition, voxelUV));
     // Emit exact RGB8 levels instead of fractional colors that can be dithered.
     color = floor(color * 255.0 + 0.5) / 255.0;
     // Flora is intentionally ignored; its data byte must not become opacity.

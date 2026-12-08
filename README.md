@@ -136,7 +136,10 @@ Output is opaque (alpha 1)
 and rounded to exact RGB8 levels. Point sampling, no mipmaps and disabled
 multisampling keep the moisture pattern sharp. A flat voxel initially projects
 to about 14 by 10 pixels. Zooming out makes some pattern details too small
-to distinguish.
+to distinguish. A thin neutral grid marks voxel borders with lines about one
+screen pixel wide. The lines fade as voxels shrink on screen, while Bayer
+pixels inside them stay sharp. The grid uses the existing drawing pass and
+adds no geometry.
 A depth buffer hides terrain behind nearer slopes. Visualization uses one draw
 call per sector, and all sectors share the same index buffer. Camera revisions and viewport
 changes update the projection uniform and the required sector rectangle. Only
@@ -198,7 +201,8 @@ still need a visual/manual check.
 
 For a visual smoke check, confirm the oblique terrain surface, lighter hills,
 three subsoil colors, crisp blue moisture patterns within individual voxels
-and continuous sector boundaries.
+and continuous sector boundaries. Check the thin voxel border grid, including
+its fading when zooming out, while moisture pixels stay sharp inside each cell.
 Check the initial puddle gradients and their downhill flow at one-second
 intervals. Confirm that initially wet voxels with no successful outflow lose
 one level per tick, while flowing voxels avoid this extra loss. Observe flow
